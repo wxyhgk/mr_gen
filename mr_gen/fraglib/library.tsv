@@ -1,0 +1,82 @@
+# 片段库。每行一个片段，用 Tab 隔开：name  role  bulk  smiles  note
+# role  核 core；外围片段按"怎么接"分：
+#   bond   单键相连：一个 * 接到核上一个芳香 CH
+#   fuse   并环：[1*] [2*] 接到核上一条 CH=CH 边的两端（凯库勒式写法）
+#   bridge 湾区插桥：两个 * 在同一个原子上，接到湾区两个 CH
+#   spiro  螺接：[1*] [2*] 两头接到同一个 sp3 碳上，替换掉它的两个甲基（CMe2 → 螺环）
+# bulk  small = 小基团（只有 F），可以不管拥挤规则；large = 要守拥挤规则
+# 想加片段：照格式加一行即可。
+name	role	bulk	smiles	note
+DABNA1	core	-	c1ccc(cc1)N1c2ccccc2B2c3ccccc3N(c3ccccc3)c3cccc1c23	DABNA-1，经典 B/N 核
+CzBN	core	-	c1cc2c3c(c1)-n1c4ccccc4c4cccc(c41)B3c1cccc3c4ccccc4n-2c13	咔唑并 DABNA（之前的母体）
+azaCzBN	core	-	c1ccc2c(c1)c1cccc3c1n2-c1cncc2c1B3c1cccc3c4ccccc4n-2c13	9 号分子：中心环带吡啶 N
+DOBNA	core	-	c1ccc2c(c1)Oc1cccc3c1B2c1ccccc1O3	B/O 型 MR 核
+OBN	core	-	c1ccc(cc1)N1c2ccccc2B2c3ccccc3Oc3cccc1c23	一个 N 一个 O 的混合核
+DSBNA	core	-	c1ccc2c(c1)Sc1cccc3c1B2c1ccccc1S3	B/S 型核（两个 S，DOBNA 的硫版），重原子加快反向系间窜越
+SBN	core	-	c1ccc(cc1)N1c2ccccc2B2c3ccccc3Sc3cccc1c23	一个 N 一个 S
+OBS	core	-	c1ccc2c(c1)Oc1cccc3c1B2c1ccccc1S3	一个 O 一个 S
+SeBN	core	-	c1ccc(cc1)N1c2ccccc2B2c3ccccc3[Se]c3cccc1c23	一个 N 一个 Se（更重的原子）
+tBu	bond	large	*C(C)(C)C	叔丁基
+Me	bond	large	*C	甲基
+CF3	bond	large	*C(F)(F)F	三氟甲基
+CN	bond	large	*C#N	氰基
+F	bond	small	*F	氟
+Ph	bond	large	*c1ccccc1	苯基
+Mes	bond	large	*c1c(C)cc(C)cc1C	均三甲苯基（大位阻）
+Biph	bond	large	*c1ccc(cc1)-c1ccccc1	联苯基
+Py4	bond	large	*c1ccncc1	4-吡啶基
+DBF	bond	large	*c1cccc2c1oc1ccccc12	二苯并呋喃-4-基
+SiPh3	bond	large	*[Si](c1ccccc1)(c1ccccc1)c1ccccc1	三苯基硅
+Cz	bond	large	*n1c2ccccc2c2ccccc21	咔唑-9-基（给体）
+tBuCz	bond	large	*n1c2ccc(cc2c2cc(ccc21)C(C)(C)C)C(C)(C)C	3,6-二叔丁基咔唑-9-基
+DPA	bond	large	*N(c1ccccc1)c1ccccc1	二苯胺基
+DMAC	bond	large	*N1c2ccccc2C(C)(C)c2ccccc21	9,9-二甲基吖啶基（可再螺接）
+CD3	bond	large	*C([2H])([2H])[2H]	氘代甲基
+tBu_d9	bond	large	*C(C([2H])([2H])[2H])(C([2H])([2H])[2H])C([2H])([2H])[2H]	氘代叔丁基
+Ph_d5	bond	large	*c1c([2H])c([2H])c([2H])c([2H])c1[2H]	氘代苯基
+Cz_d8	bond	large	*n1c2c([2H])c([2H])c([2H])c([2H])c2c2c([2H])c([2H])c([2H])c([2H])c21	氘代咔唑-9-基
+Ad	bond	large	*C12CC3CC(CC(C3)C1)C2	1-金刚烷基（三维刚性大位阻）
+Trip	bond	large	*c1ccc2c(c1)C1c3ccccc3C2c2ccccc21	2-三蝶烯基（三维屏蔽，抑制堆积）
+SF5	bond	large	*S(F)(F)(F)(F)F	五氟硫基（强吸电子，很稳）
+POPh2	bond	large	*P(=O)(c1ccccc1)c1ccccc1	二苯基氧膦（吸电子，主体常用）
+BMes2	bond	large	*B(c1c(C)cc(C)cc1C)c1c(C)cc(C)cc1C	二均三甲苯基硼（受体）
+Trz	bond	large	*c1nc(-c2ccccc2)nc(-c2ccccc2)n1	二苯基三嗪基（受体）
+PXZ	bond	large	*N1c2ccccc2Oc2ccccc21	吩噁嗪基（强给体，可能引入 CT）
+benzo	fuse	-	[1*]C=CC=C[2*]	苯并
+pyrido_a	fuse	-	[1*]N=CC=C[2*]	吡啶并（N 在边旁）
+pyrido_b	fuse	-	[1*]C=NC=C[2*]	吡啶并（N 隔一个）
+thieno	fuse	-	[1*]SC=C[2*]	噻吩并
+furo	fuse	-	[1*]OC=C[2*]	呋喃并
+benzothieno	fuse	-	[1*]SC1=CC=CC=C1[2*]	苯并噻吩并
+benzofuro	fuse	-	[1*]OC1=CC=CC=C1[2*]	苯并呋喃并
+indolo	fuse	-	[1*]N(C1=CC=CC=C1)C1=CC=CC=C1[2*]	N-苯基吲哚并
+indeno	fuse	-	[1*]C(C)(C)C1=CC=CC=C1[2*]	二甲基茚并（可再螺接）
+spiroIndeno	fuse	-	[1*]C1(C2=CC=CC=C2C2=CC=CC=C12)C1=CC=CC=C1[2*]	螺芴茚并
+naphtho	fuse	-	[1*]C=C1C=CC=CC1=C[2*]	萘并（直线型）
+pyrazino	fuse	-	[1*]N=CC=N[2*]	吡嗪并
+thiazolo	fuse	-	[1*]SC=N[2*]	噻唑并
+oxazolo	fuse	-	[1*]OC=N[2*]	噁唑并
+selenopheno	fuse	-	[1*][Se]C=C[2*]	硒吩并
+azaborino	fuse	-	[1*]N(c1ccccc1)B(c1c(C)cc(C)cc1C)C=C[2*]	1,2-氮硼杂苯并（再嵌一对 B–N）
+spiroF	bridge	-	*C1(*)c2ccccc2-c2ccccc21	螺芴桥
+spiroXan	bridge	-	*C1(*)c2ccccc2Oc2ccccc21	螺氧杂蒽桥
+spiroAcr	bridge	-	*C1(*)c2ccccc2C(C)(C)c2ccccc21	螺二甲基蒽桥
+CMe2	bridge	-	*C(*)(C)C	二甲基碳桥
+O	bridge	-	*O*	氧桥
+S	bridge	-	*S*	硫桥
+NPh	bridge	-	*N(*)c1ccccc1	N-苯基桥
+SiPh2	bridge	-	*[Si](*)(c1ccccc1)c1ccccc1	二苯基硅桥
+Se	bridge	-	*[Se]*	硒桥
+CO	bridge	-	*C(*)=O	羰基桥（吸电子，常用来调色）
+SO2	bridge	-	*S(*)(=O)=O	砜桥
+SiMe2	bridge	-	*[Si](*)(C)C	二甲基硅桥
+POPh	bridge	-	*P(*)(=O)c1ccccc1	苯基氧膦桥
+BMes	bridge	-	*B(*)c1c(C)cc(C)cc1C	均三甲苯基硼桥（多加一个硼）
+spiroAd	bridge	-	*C1(*)C2CC3CC(C2)CC1C3	螺金刚烷桥（脂肪族三维螺环）
+fluorenyl	spiro	-	[1*]c1ccccc1-c1ccccc1[2*]	CMe2 → 螺芴
+xanthenyl	spiro	-	[1*]c1ccccc1Oc1ccccc1[2*]	CMe2 → 螺氧杂蒽
+thioxanthenyl	spiro	-	[1*]c1ccccc1Sc1ccccc1[2*]	CMe2 → 螺硫杂蒽
+acridanyl	spiro	-	[1*]c1ccccc1N(c2ccccc2)c1ccccc1[2*]	CMe2 → 螺 N-苯基吖啶
+cyclohexyl	spiro	-	[1*]CCCCC[2*]	CMe2 → 螺环己基
+adamantylidene	spiro	-	[1*]C1CC2CC([2*])CC(C1)C2	CMe2 → 螺金刚烷
+cyclopentyl	spiro	-	[1*]CCCC[2*]	CMe2 → 螺环戊基

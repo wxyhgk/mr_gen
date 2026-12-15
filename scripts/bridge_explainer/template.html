@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>湾区插桥分步演示</title>
+<meta name="claude:search" content="一个分步演示网页，讲解用 RDKit 在 MR-TADF 硼氮稠环分子的湾区插入桥原子（如螺芴）的生成算法。七步：分子当作图、按键数找候选碳对、按 3D 距离筛选、插桥闭环、组合与规范 SMILES 去重、二维画图排版、自己选桥和位点看产物。每步有可点的分子结构图、可拖动的 3D 视图和真实计算出的数字。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e4ebec);--muted:light-dark(#56616a,#9aa8ad);--rule:light-dark(#dbe2e5,#25363c);--panel:light-dark(#f1f5f6,#132228);--acc:light-dark(#0b5d63,#4fc1c6);--hd:#0b5d63;--a:#e8452c;--m:#e9a100;--ch:light-dark(#3b6fd8,#86a5ff);--n:light-dark(#2549c8,#8fadff);--bo:light-dark(#c0306b,#ff8fb8);--o:#e0442f;--s:#b08900;--si:#9a7b45;--x:light-dark(#0b5d63,#4fc1c6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+header{background:var(--hd);color:#fff}
+header h1{font-size:clamp(28px,4.2vw,46px);line-height:1.08;margin:0 0 10px;font-weight:700}
+header p{margin:0;max-width:62ch;color:#d7ecec}
+nav{display:flex;gap:8px;margin-top:22px;overflow-x:auto;padding-bottom:4px}
+nav button{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px 6px 8px;border:1px solid #ffffff55;border-radius:22px;background:transparent;color:#fff;font:inherit;font-size:15px;cursor:pointer}
+nav button i{font-style:normal;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#ffffff22;font-size:14px}
+nav button[aria-current=step]{background:#fff;color:var(--hd);border-color:#fff}
+nav button[aria-current=step] i{background:var(--hd);color:#fff}
+button:focus-visible,select:focus-visible{outline:3px solid var(--m);outline-offset:2px}
+.stage{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start}
+@media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0;background:var(--panel);border-radius:14px;padding:12px;position:sticky;top:12px}
+@media(max-width:860px){figure{position:static}}
+figure svg{display:block;width:100%;height:auto;max-height:66vh}
+figcaption{font-size:14px;color:var(--muted);padding:8px 4px 0}
+.grid4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.grid4>div{background:var(--bg);border-radius:10px;padding:6px;border:2px solid transparent;font-size:14px}
+.grid4>div.win{border-color:var(--x)}
+.grid4 p{margin:2px 4px;color:var(--muted)}
+.grid4 b{color:var(--ink)}
+section h2{font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 12px}
+section p{margin:0 0 12px;max-width:66ch}
+section{display:none}section.on{display:block}
+.num{font-weight:700;color:var(--acc)}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
+.calc{background:var(--panel);border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:15px}
+.calc div{padding:2px 0}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.seg button,.pn button,.btn{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);font:inherit;font-size:15px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.pn{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:22px}
+.pn span{color:var(--muted);font-size:14px}
+.pn button:last-child{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.info{border-left:4px solid var(--acc);padding:6px 12px;margin:0 0 14px;font-size:15px;background:var(--panel);border-radius:0 8px 8px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:0 0 14px}
+th{text-align:start;font-weight:500;color:var(--muted);border-bottom:1px solid var(--rule);padding:6px}
+td{padding:6px;border-bottom:1px solid var(--rule)}
+tr.row{cursor:pointer}tr.row:hover{background:var(--panel)}tr.sel{background:var(--panel);box-shadow:inset 4px 0 0 var(--a)}
+.ok{color:var(--acc);font-weight:500}.no{color:var(--muted)}
+.funnel div{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3em;gap:8px;align-items:center;margin:4px 0;font-size:14px}
+.funnel span{display:block;height:18px;background:var(--acc);border-radius:3px}
+.funnel em{font-style:normal;font-weight:700;text-align:end}
+.bars{position:relative;margin:0 0 14px;font-size:14px}
+.bars .r{display:grid;grid-template-columns:3.2em minmax(0,1fr) 4.4em;gap:8px;align-items:center;padding:5px 4px;border-radius:6px;cursor:pointer;font-size:14px}
+.bars .r.sel{background:var(--panel)}
+.bars .t{position:relative;height:20px}
+.bars .t span{position:absolute;left:0;top:2px;bottom:2px;border-radius:3px;background:var(--acc)}
+.bars .t span.far{background:var(--muted);opacity:.55}
+.bars .cut{position:absolute;top:-6px;bottom:-6px;border-left:2px dashed var(--a)}
+.legend-cut{font-size:13px;color:var(--a);margin:-6px 0 12px}
+.stack69{display:flex;height:30px;border-radius:6px;overflow:hidden;margin:4px 0 6px}
+.stack69 span{display:grid;place-items:center;color:#fff;font-size:13px;font-weight:500}
+.keys{font-size:13px;color:var(--muted);margin:-2px 0 14px}
+select{min-height:44px;font:inherit;font-size:16px;padding:6px 10px;border-radius:10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);max-width:100%}
+label.f{display:block;font-size:14px;color:var(--muted);margin:0 0 4px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px}
+footer{border-top:1px solid var(--rule);color:var(--muted);font-size:14px}
+/* molecule drawing */
+.bd{stroke:var(--ink);stroke-width:.085;stroke-linecap:round}
+.bd.tb{stroke:var(--x);stroke-width:.2}
+.dim{opacity:.22}
+.lb{font:600 .62px "Noto Sans SC",sans-serif;text-anchor:middle;dominant-baseline:central}
+.lab{font:700 .5px "Noto Sans SC",sans-serif;text-anchor:middle;dominant-baseline:central;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:.16}
+.hl{opacity:.38}
+.hl.a{fill:var(--a)}.hl.m{fill:var(--m)}.hl.x{fill:var(--x)}.hl.ch{fill:var(--ch);opacity:.22}.hl.c4{fill:var(--m);opacity:.55}.hl.b2{fill:var(--ch);opacity:.45}
+.ring{fill:var(--x);opacity:.16}
+.dot{stroke:var(--bg);stroke-width:.06}
+.hit{fill:transparent;cursor:pointer}
+.d3b{stroke:var(--muted);stroke-width:.12;stroke-linecap:round}
+.dash{stroke-width:.06;stroke-dasharray:.18 .14}
+.dl{font:600 .55px "Noto Sans SC",sans-serif;text-anchor:middle;paint-order:stroke;stroke:var(--panel);stroke-width:.2}
+@media(prefers-reduced-motion:no-preference){section.on{animation:fi .25s ease}@keyframes fi{from{opacity:0}to{opacity:1}}}
+</style></head>
+<body>
+<header class="band"><div class="in">
+<h1>湾区插桥是怎么一步步做出来的</h1>
+<p>拿 9 号分子当例子（中间环里换了一个吡啶 N），跟着生成器的真实运行结果走一遍，最后得到你画的双螺芴分子 C55H28BN3。图里的每个数字都是程序算出来的。</p>
+<nav id="nav" aria-label="步骤"></nav>
+</div></header>
+
+<main class="band"><div class="in">
+<div class="stage">
+<figure id="fig"><div id="pic"></div><figcaption id="cap"></figcaption></figure>
+<div>
+
+<section id="s1" data-t="分子是一张图">
+<h2>第 1 步：分子就是一张图</h2>
+<p>程序眼里没有"苯环""咔唑"，只有点和线：原子是点，键是线。9 号分子有 <b class="num" data-k="step1.n_atoms"></b> 个重原子（C <span data-k="step1.elem.C"></span>、N <span data-k="step1.elem.N"></span>、B <span data-k="step1.elem.B"></span>），<b class="num" data-k="step1.n_bonds"></b> 根键。</p>
+<p>H 不当成点，只在每个原子上记一个"带几个 H"的数。16 个碳各带 1 个 H，所以分子式是 <span data-k="step1.formula"></span>。</p>
+<div class="calc"><div>环数 = 键数 − 原子数 + 1</div><div>= <span data-k="step1.n_bonds"></span> − <span data-k="step1.n_atoms"></span> + 1 = <b class="num" data-k="step1.n_rings"></b></div></div>
+<p>一个点连了几根线，叫它的"度"。度为 2 的有 <b class="num" data-k="step1.deg.2"></b> 个（16 个 CH，加 1 个吡啶 N），度为 3 的有 <b class="num" data-k="step1.deg.3"></b> 个，就是几个环共用的稠合原子。第 2 步要靠这个"度"认出稠合原子。</p>
+<div class="seg" id="s1seg"><button data-v="0" aria-pressed="true">化学结构</button><button data-v="1" aria-pressed="false">只看点和线</button></div>
+<div class="info" id="s1info">点图里任意一个原子，看它的信息。</div>
+</section>
+
+<section id="s2" data-t="按键数找">
+<h2>第 2 步：按键数找候选</h2>
+<p>先挑出所有带 H 的芳香碳，一共 <b class="num" data-k="step23.CH.length"></b> 个（图里蓝色）。两两配对：16 × 15 ÷ 2 = <b class="num" data-k="step23.n_pairs"></b> 对。然后用三个条件筛：</p>
+<div class="funnel" id="funnel"></div>
+<p><b>条件 1，正好隔 4 根键。</b>沿键走最短的路，从 a 到 b 要走 4 步。点图里任意一个蓝色碳，每个原子上会标出离它几步，标 4 的蓝色碳就是它的搭档候选。</p>
+<p><b>条件 2，不在同一个环里。</b>这个分子里一对也没筛掉。只有八元以上的大环里，才会有同环又隔 4 步的两个碳，这是给别的骨架留的保险。</p>
+<p><b>条件 3，中间 3 个原子都是稠合原子（度 = 3）。</b>如果中间有一个度是 2，说明那是个 CH，这条路是绕着一个环的外圈走的，不是两个环夹出来的湾。点下面的行，看路径。</p>
+<div class="scroll"><table><thead><tr><th>位点</th><th>a…b</th><th>路径</th><th>中间 3 个的度</th><th>结果</th></tr></thead><tbody id="t2"></tbody></table></div>
+</section>
+
+<section id="s3" data-t="按距离筛">
+<h2>第 3 步：按 3D 距离确认</h2>
+<p>只看键数会混进假的。程序先用 ETKDG 生成一个 3D 结构，再做力场优化（这个分子含硼，MMFF 没有硼的参数，程序自动改用 <span data-k="step23.ff"></span>）。然后量 a、b 两个碳之间的直线距离，小于 <b class="num" data-k="step23.cutoff"></b> Å 才算真湾区。</p>
+<div class="bars" id="bars"></div>
+<p class="legend-cut">红色虚线是 3.8 Å 分界线。点一行，右边 3D 图里会标出这一对。</p>
+<div class="calc" id="s3calc"></div>
+<p>为什么 4.87 Å 的不行：插进去的桥原子 X 要和 a、b 各连一根约 1.5 Å 的键。六元环里隔着一个原子的两个碳，相距大约 2.5 Å。从 3.28 Å 拉到 2.5 Å，只要往里收 0.8 Å；从 4.87 Å 要收 2.4 Å，骨架根本弯不过去。</p>
+<p class="keys">3D 图可以用手指或鼠标拖动旋转。</p>
+<div class="seg" id="s3seg"><button data-v="0">正面看</button><button data-v="1">侧面看</button></div>
+</section>
+
+<section id="s4" data-t="插桥">
+<h2>第 4 步：插桥，闭成六元环</h2>
+<p>桥写成一个两头带插头的小零件。螺芴是 <code id="s4smi"></code>，两个 <code>*</code> 都连在同一个碳上，这个碳就是桥原子 X。换桥只是换这一行字。</p>
+<div class="seg" id="s4seg"><button data-v="0">① 零件</button><button data-v="1">② 拿掉两个 H</button><button data-v="2">③ X 连上 a、b</button><button data-v="3">④ 新的六元环</button></div>
+<div class="info" id="s4info"></div>
+<div class="calc">
+<div>零件：两个 * 换成 H 就是芴 <span data-k="step4.frag_formula"></span>，当桥用时带进来 C13H8</div>
+<div>骨架去掉 2 个 H：C29H16BN3 → C29H14BN3</div>
+<div>C29H14BN3 + C13H8 = <b class="num" data-k="step4.product_formula"></b>（<span data-k="step4.product_mw"></span>）</div>
+<div>在 A2 再插一次：C42H22BN3 − 2H + C13H8 = <b class="num" data-k="step6.formula"></b>（<span data-k="step6.mw"></span>）</div>
+</div>
+<p>程序里就是三句：给 X 和 a 加一根键，给 X 和 b 加一根键，删掉两个 <code>*</code>，再让 RDKit 重新数 H。</p>
+</section>
+
+<section id="s5" data-t="组合去重">
+<h2>第 5 步：组合位点，去掉重复</h2>
+<p>9 号分子通过前三步的位点有 3 个：A1、A2 是左右对称的一对（C–C–N–C–C），B 跨在硼上（C–C–B–C–C）。默认用 6 种桥：<span id="s5br" class="mono"></span>。每个分子插 1 处或 2 处。</p>
+<p>两处不能共用端点。A1 的端点是原子 2 和 14，A2 是 16 和 29，B 是 9 和 21，互不重叠，所以三种两两组合都可以。</p>
+<div class="scroll"><table><thead><tr><th>插哪几处</th><th>直接排列</th><th>去重后新增</th></tr></thead><tbody id="t5"></tbody></table></div>
+<p><b>怎么去重：</b>每个产物都转成规范 SMILES，同一个分子不管从哪边插，写出来都是同一串字。比如"A2 插螺芴"写出来和"A1 插螺芴"一模一样，因为分子左右对称，所以 A2 单插一个也不新增。</p>
+<div class="calc"><div>A1+A2 为什么是 21：36 种里，两头同一种桥的 6 种各不相同；</div><div>其余 30 种两两成对（左螺芴右 O ＝ 左 O 右螺芴），只算一半：6 + 30 ÷ 2 = <b class="num">21</b></div></div>
+<p>合计 <b class="num" data-k="step5.raw_total"></b> 种排列，去重后剩 <b class="num" data-k="step5.total"></b> 个分子：</p>
+<div class="stack69" id="stack"></div>
+<div class="keys" id="stackk"></div>
+<p>加上 <code>--symmetric-only</code> 只留保持左右对称的，剩 <b class="num" data-k="step5.total_sym"></b> 个：A1、A2 两头用同一种桥 6 个，加上只插 B 的 6 个。程序判断对称的办法，是比较骨架原子的对称分组和插桥前是不是一样。</p>
+</section>
+
+<section id="s6" data-t="画图">
+<h2>第 6 步：把分子画清楚</h2>
+<p>到第 5 步分子已经对了，剩下是画得看得清。螺环那个 sp3 碳四个方向都有东西，平面图很难画。</p>
+<div class="seg" id="s6seg"><button data-v="0">① 直接整个排</button><button data-v="1">② 先排骨架</button><button data-v="2">③ 挑方向</button><button data-v="3">④ 透视</button></div>
+<div class="info" id="s6info"></div>
+<div class="calc" id="s6calc"></div>
+</section>
+
+<section id="s7" data-t="自己试">
+<h2>第 7 步：自己选桥和位点</h2>
+<p>下面的组合都是提前用同一套程序算好、画好的。程序默认最多插 2 处，"三处都插"是额外算的。</p>
+<div class="two"><div><label class="f" for="bsel">桥</label><select id="bsel"></select></div><div><label class="f" for="ssel">位点</label><select id="ssel"></select></div></div>
+<div class="calc" id="s7calc"></div>
+<button class="btn" id="copy">复制 SMILES</button>
+</section>
+
+<div class="pn"><button id="prev">上一步</button><span id="pos"></span><button id="next">下一步</button></div>
+</div></div>
+</div></main>
+<footer class="band"><div class="in">图和数字来自 mr-gen/bridge/bay_bridge.py 的实际运行（RDKit）。计算脚本在 mr-gen/bridge/explainer/make_data.py，原子编号是 RDKit 读入 SMILES 时的编号。</div></footer>
+
+<script>const DATA=/*DATA*/;</script>
+<script>
+{
+const D=DATA,$=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const EL={N:'var(--n)',B:'var(--bo)',O:'var(--o)',S:'var(--s)',Si:'var(--si)','*':'var(--a)',H:'var(--muted)',C:'var(--ink)'};
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const get=(o,p)=>p.split('.').reduce((a,k)=>a==null?a:a[k],o);
+for(const e of $$('[data-k]'))e.textContent=get(D,e.dataset.k);
+
+function nbrs(m){const n=m.atoms.map(()=>[]);for(const b of m.bonds){n[b[0]].push(b[1]);n[b[1]].push(b[0])}return n}
+function viewOf(m,ids,pad=0.6){const P=ids.map(i=>m.atoms[i]);return[Math.min(...P.map(a=>a[1]))-pad,Math.min(...P.map(a=>a[2]))-pad,Math.max(...P.map(a=>a[1]))+pad,Math.max(...P.map(a=>a[2]))+pad]}
+function near(m,ids,r){const c=ids.map(i=>m.atoms[i]);return m.atoms.map((a,i)=>i).filter(i=>c.some(b=>Math.hypot(m.atoms[i][1]-b[1],m.atoms[i][2]-b[2])<r))}
+
+/* 2D molecule */
+function mol2d(m,o={}){
+  const A=m.atoms,nb=nbrs(m),hl=o.hl||{},lab=o.lab||{},dim=new Set(o.dim||[]),gr=!!o.graph;
+  const tk=new Set((o.thick||[]).map(([i,j])=>Math.min(i,j)+'-'+Math.max(i,j)));
+  const shown=i=>!gr&&A[i][0]!=='C';
+  const hp={};
+  for(const i of o.hs||[]){const[,x,y]=A[i];let mx=0,my=0;for(const j of nb[i]){mx+=A[j][1];my+=A[j][2]}mx/=nb[i].length;my/=nb[i].length;const dx=x-mx,dy=y-my,L=Math.hypot(dx,dy)||1;hp[i]=[x+dx/L*1.1,y+dy/L*1.1]}
+  let v=o.view;
+  if(!v){const P=A.map(a=>[a[1],a[2]]).concat(Object.values(hp));v=[Math.min(...P.map(p=>p[0])),Math.min(...P.map(p=>p[1])),Math.max(...P.map(p=>p[0])),Math.max(...P.map(p=>p[1]))]}
+  const pd=o.pad??0.9,x0=v[0]-pd,y0=v[1]-pd,w=v[2]-v[0]+2*pd,h=v[3]-v[1]+2*pd;
+  const end=(i,j)=>{const a=A[i],b=A[j];if(!shown(i))return[a[1],a[2]];const dx=b[1]-a[1],dy=b[2]-a[2],L=Math.hypot(dx,dy);const s=a[0].length>1?.42:.3;return[a[1]+dx/L*s,a[2]+dy/L*s]};
+  let s='';
+  if(o.ring)s+=`<polygon class="ring" points="${o.ring.map(i=>A[i][1]+','+A[i][2]).join(' ')}"/>`;
+  for(const[i,c]of Object.entries(hl))s+=`<circle class="hl ${c}" cx="${A[i][1]}" cy="${A[i][2]}" r="${gr?.4:.48}"/>`;
+  for(const b of m.bonds){
+    const[i,j,ord]=b,dm=dim.has(i)||dim.has(j)?' dim':'',t=tk.has(Math.min(i,j)+'-'+Math.max(i,j))?' tb':'';
+    const p=end(i,j),q=end(j,i);
+    if(ord===2&&!gr&&b[3]==='sym'){const nx=b[4],ny=b[5];s+=`<line class="bd${dm}" x1="${p[0]+nx}" y1="${p[1]+ny}" x2="${q[0]+nx}" y2="${q[1]+ny}"/><line class="bd${dm}" x1="${p[0]-nx}" y1="${p[1]-ny}" x2="${q[0]-nx}" y2="${q[1]-ny}"/>`;continue}
+    s+=`<line class="bd${dm}${t}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
+    if(ord===2&&!gr)s+=`<line class="bd${dm}" x1="${b[3]}" y1="${b[4]}" x2="${b[5]}" y2="${b[6]}"/>`;
+  }
+  for(const[i,p]of Object.entries(hp)){const a=A[i];const c=o.hfade?' dim':'';s+=`<line class="bd${c}" x1="${a[1]}" y1="${a[2]}" x2="${a[1]+(p[0]-a[1])*.68}" y2="${a[2]+(p[1]-a[2])*.68}"/><text class="lb${c}" x="${p[0]}" y="${p[1]}" fill="var(--a)">H</text>`}
+  A.forEach((a,i)=>{const dm=dim.has(i)?' dim':'';
+    if(gr)s+=`<circle class="dot${dm}" cx="${a[1]}" cy="${a[2]}" r="${a[0]==='C'?.17:.24}" fill="${EL[a[0]]||'var(--ink)'}"/>`;
+    else if(shown(i))s+=`<text class="lb${dm}" x="${a[1]}" y="${a[2]}" fill="${EL[a[0]]||'var(--ink)'}">${esc(a[0])}</text>`});
+  for(const[i,t]of Object.entries(lab))s+=`<text class="lab" x="${A[i][1]}" y="${A[i][2]-(o.labUp?.62:0)}">${esc(t)}</text>`;
+  if(o.click)A.forEach((a,i)=>{s+=`<circle class="hit" data-i="${i}" cx="${a[1]}" cy="${a[2]}" r=".55"><title>原子 ${i}</title></circle>`});
+  return`<svg viewBox="${x0} ${y0} ${w} ${h}" role="img" aria-label="${esc(o.alt||'分子结构图')}">${s}</svg>`;
+}
+
+/* 3D molecule */
+const X3=D.step23.xyz,R3=Math.max(...X3.atoms.map(a=>Math.hypot(a[1],a[2],a[3])))+0.8;
+function mol3d(st){
+  const cy=Math.cos(st.yaw),sy=Math.sin(st.yaw),cp=Math.cos(st.pitch),sp=Math.sin(st.pitch);
+  const P=X3.atoms.map(([e,x,y,z])=>{const x1=x*cy+z*sy,z1=-x*sy+z*cy;return[e,x1,-(y*cp-z1*sp),y*sp+z1*cp]});
+  const c=st.pair,hA=c?X3.H[c.a]:-1,hB=c?X3.H[c.b]:-1,key=new Set(c?[c.a,c.b]:[]),hk=new Set([hA,hB]);
+  const items=[];
+  for(const[i,j]of X3.bonds)items.push([(P[i][3]+P[j][3])/2-.01,`<line class="d3b" x1="${P[i][1]}" y1="${P[i][2]}" x2="${P[j][1]}" y2="${P[j][2]}"/>`]);
+  P.forEach((p,i)=>{const H=p[0]==='H',f=key.has(i)?'var(--a)':hk.has(i)?'var(--a)':EL[p[0]]&&p[0]!=='C'?EL[p[0]]:H?'light-dark(#c7cfd3,#5d6a70)':'var(--ink)';
+    items.push([p[3],`<circle cx="${p[1]}" cy="${p[2]}" r="${H?.17:(key.has(i)?.36:.27)}" fill="${f}" stroke="var(--panel)" stroke-width=".05"/>`])});
+  items.sort((a,b)=>a[0]-b[0]);
+  let s=items.map(t=>t[1]).join('');
+  if(c){const L=(i,j,t,col)=>{const a=P[i],b=P[j];return`<line class="dash" stroke="${col}" x1="${a[1]}" y1="${a[2]}" x2="${b[1]}" y2="${b[2]}"/><text class="dl" fill="${col}" x="${(a[1]+b[1])/2}" y="${(a[2]+b[2])/2-.25}">${t}</text>`};
+    s+=L(c.a,c.b,`C…C ${c.d} Å`,'var(--a)')+L(hA,hB,`H…H ${c.dHH} Å`,'var(--ch)')}
+  return`<svg viewBox="${-R3} ${-R3*.72} ${2*R3} ${2*R3*.72}" id="v3" style="touch-action:none;cursor:grab" role="img" aria-label="9 号分子的 3D 结构">${s}</svg>`;
+}
+
+/* steps */
+const S=$$('main section'),N=S.length;let cur=0;
+$('#nav').innerHTML=S.map((s,i)=>`<button data-i="${i}"><i>${i+1}</i>${esc(s.dataset.t)}</button>`).join('');
+const pic=$('#pic'),cap=$('#cap');
+const st={s1:{g:0,sel:14},s2:{mode:'path',src:2,row:D.step23.cands.findIndex(c=>c.label==='A1')},s3:{yaw:0,pitch:.55,row:D.step23.cands.filter(c=>c.fused&&!c.same_ring).findIndex(c=>c.label==='A1')},s4:{k:0},s6:{k:0},s7:{b:'spiroF',s:'A1+A2'}};
+const core=D.step1.mol,C23=D.step23,CH=new Set(C23.CH);
+const segSet=(id,v)=>$$(id+' button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===v)));
+
+function bfs(src){const nb=nbrs(core),d=core.atoms.map(()=>-1);d[src]=0;const q=[src];while(q.length){const u=q.shift();for(const w of nb[u])if(d[w]<0){d[w]=d[u]+1;q.push(w)}}return d}
+
+const R={
+0(){const s=st.s1,ai=D.step1.atom_info[s.sel],hl={};hl[s.sel]='a';for(const j of ai.nb)hl[j]='m';
+  pic.innerHTML=mol2d(core,{graph:s.g,hl,click:1,alt:'9 号分子'});
+  cap.textContent=s.g?'只看点和线：灰点是 C，蓝点是 N，粉点是 B。':'9 号分子 C29H16BN3，B 朝上。';
+  $('#s1info').innerHTML=`原子 <b>${ai.i}</b> 是 <b>${esc(ai.s)}</b>，连了 <b>${ai.deg}</b> 个重原子（度 = ${ai.deg}）：${ai.nb.join('、')}，带 <b>${ai.h}</b> 个 H。${ai.deg===3?'它是稠合原子。':ai.h?'它是一个 CH。':'它度为 2 但没有 H。'}`;
+  segSet('#s1seg',s.g);
+  pic.onclick=e=>{const t=e.target.closest('.hit');if(t){s.sel=+t.dataset.i;R[0]()}};},
+1(){const s=st.s2,hl={},lab={};let o={};
+  for(const i of C23.CH)hl[i]='ch';
+  if(s.mode==='bfs'){const d=bfs(s.src);d.forEach((x,i)=>{lab[i]=x;if(x===4&&CH.has(i))hl[i]='c4'});hl[s.src]='a';
+    const n4=d.filter((x,i)=>x===4&&CH.has(i)).length;cap.textContent=`从原子 ${s.src} 出发，每个原子上的数字是最少要走几根键。隔 4 根键的 CH 有 ${n4} 个（黄色）。`;}
+  else{const c=C23.cands[s.row];c.path.forEach((i,k)=>{hl[i]=k===0||k===4?'a':'m';lab[i]=['a','1','2','3','b'][k]});
+    o.thick=c.path.slice(1).map((x,k)=>[c.path[k],x]);
+    cap.textContent=`原子 ${c.a} 到 ${c.b}：${c.type}，中间三个原子的度是 ${c.mid_deg.join('、')}。${c.fused?'中间全是稠合原子，进入第 3 步。':'中间有一个度为 2 的 CH，筛掉。'}`;}
+  pic.innerHTML=mol2d(core,{hl,lab,click:1,...o,alt:'第 2 步候选'});
+  $$('#t2 tr').forEach((r,i)=>r.classList.toggle('sel',s.mode==='path'&&i===s.row));
+  pic.onclick=e=>{const t=e.target.closest('.hit');if(t&&CH.has(+t.dataset.i)){s.mode='bfs';s.src=+t.dataset.i;R[1]()}};},
+2(){const s=st.s3,F=C23.cands.filter(c=>c.fused&&!c.same_ring),c=F[s.row];
+  pic.innerHTML=mol3d({...s,pair:c});
+  cap.textContent=`${c.label?c.label+'：':''}原子 ${c.a} 和 ${c.b}，C…C ${c.d} Å，${c.ok?'小于 3.8 Å，是真湾区。':'大于 3.8 Å，筛掉。'}`;
+  $$('#bars .r').forEach((r,i)=>r.classList.toggle('sel',i===s.row));
+  $('#s3calc').innerHTML=c.ok?`<div>${esc(c.label)}：两个 H 之间只有 <b class="num">${c.dHH}</b> Å</div><div>H 的范德华半径约 1.20 Å，两个加起来 2.40 Å</div><div>${c.dHH} &lt; 2.40，两个 H 已经挤在一起，正好用一个原子把它们换掉</div>`:`<div>这一对走的是"Z 字"，两个 H 朝相反方向</div><div>C…C ${c.d} Å，H…H ${c.dHH} Å，离得太远，插不进去</div>`;
+  const v=$('#v3');let drag=null;
+  v.onpointerdown=e=>{drag=[e.clientX,e.clientY];v.setPointerCapture(e.pointerId)};
+  v.onpointermove=e=>{if(!drag)return;s.yaw+=(e.clientX-drag[0])*.012;s.pitch+=(e.clientY-drag[1])*.012;drag=[e.clientX,e.clientY];R[2]()};
+  v.onpointerup=v.onpointercancel=()=>{drag=null};},
+3(){const s=st.s4,d=D.step4,a=d.a,b=d.b;segSet('#s4seg',s.k);
+  if(s.k===0){const hl={};d.frag_dummies.forEach(i=>hl[i]='a');hl[d.frag_X]='x';
+    pic.innerHTML=mol2d(d.frag,{hl,lab:{[d.frag_X]:'X'},labUp:1,pad:1.2,alt:'螺芴桥零件'});
+    cap.textContent='螺芴零件：两个 * 是插头，都连在桥原子 X 上。';
+    $('#s4info').innerHTML='零件本身是一个芴，中间那个碳上本来连两个 H，现在换成两个插头 *。';}
+  else if(s.k===1){const ids=near(core,d.path,2.4);
+    pic.innerHTML=mol2d(core,{hl:{[a]:'a',[b]:'a'},hs:[a,b],lab:{[a]:'a',[b]:'b'},labUp:1,view:viewOf(core,ids,1.2),alt:'a、b 上的两个 H'});
+    cap.textContent=`位点 ${d.site}：a 是原子 ${a}，b 是原子 ${b}，各带一个 H。`;
+    $('#s4info').innerHTML='这两个 H 就是第 3 步里挤在一起的那两个（H…H 2.10 Å）。插桥时先把它们拿掉，a、b 各空出一个位置。';}
+  else{const p=d.product,X=d.X,hl={[a]:'a',[b]:'a',[X]:'x'},lab={[X]:'X'};let o={};
+    if(s.k===3){o.ring=[a,...d.path.slice(1,4),b,X];const order=[a,...d.path.slice(1,4),b,X];order.forEach((i,k)=>lab[i]=String(k+1));d.path.slice(1,4).forEach(i=>hl[i]='m')}
+    const ids=near(p,[...d.path,X],2.6).concat(s.k===2?[]:d.deco);
+    pic.innerHTML=mol2d(p,{hl,lab,labUp:s.k===2,thick:[[X,a],[X,b]],dim:s.k===2?d.deco:[],view:viewOf(p,ids,1),alt:'插桥后的分子'});
+    if(s.k===2){cap.textContent='X 和 a、b 各连一根单键（绿色），两个 * 删掉。螺芴的其余部分先淡化。';$('#s4info').innerHTML='X 现在连了四样东西：a、b，加上芴的两个苯环。它是一个 sp3 碳，也就是螺中心。'}
+    else{cap.textContent=`新环：a、中间 3 个原子、b 是原来的 5 个，加上 X 正好 6 个。`;$('#s4info').innerHTML='5 + 1 = 6，闭成一个新的六元环。原来咔唑和吡啶环之间的湾，被这个环封住了。'}}},
+4(){const sites=C23.sites,hl={},lab={};for(const x of sites){const c=x.label==='B'?'b2':'a';hl[x.a]=c;hl[x.b]=c;lab[x.a]=x.label;lab[x.b]=x.label}
+  pic.innerHTML=mol2d(core,{hl,lab,labUp:1,alt:'三个位点'});cap.textContent='三个位点：A1、A2（红）是对称的一对，B（蓝）跨在硼上。';},
+5(){const s=st.s6,d=D.step6;segSet('#s6seg',s.k);const hlX=(X,deco)=>{const h={};X.forEach(i=>h[i]='x');return h};
+  const info=$('#s6info'),calc=$('#s6calc');calc.style.display='none';
+  if(s.k===0){pic.innerHTML=mol2d(d.naive,{hl:hlX(d.X),alt:'直接排版'});cap.textContent='直接把整个 C55H28BN3 交给 CoordGen 排。';
+    info.innerHTML=`螺环的两个芴被当成平面的一部分一起排，B 跑到了左下方，芴和骨架也挤在一起：键长约 ${d.gap.naive.bond} 的图里，最近的两个不相连原子只隔 ${d.gap.naive.min}。`}
+  else if(s.k===1){const h={};d.core_X.forEach(i=>h[i]='x');pic.innerHTML=mol2d(d.core_only,{hl:h,alt:'只排骨架'});cap.textContent='只排骨架，桥原子 X 留着（绿色），再整体转一下让 B 朝上。';
+    info.innerHTML='先把芴拿掉，只剩骨架加两个 X。这样 CoordGen 能排出标准的正六边形。'}
+  else if(s.k===2){const T=d.trace,mn=Math.min(...T.map(t=>t.pen)),wi=T.findIndex(t=>t.pen===mn);
+    pic.innerHTML=`<div class="grid4">${T.map((t,i)=>{const h={};h[t.X]='x';return`<div class="${i===wi?'win':''}">${mol2d(t.mol,{hl:h,dim:[],alt:'摆法 '+(i+1)})}<p>${t.reflect?'镜像':'不镜像'}，${t.order?'* 对调':'* 不对调'}，转 ${t.dth}°</p><p><b>${t.pen.toFixed(1)}</b> 分${t.ncross?`：${t.ncross} 处交叉 ${t.ncross*100} + 挤压 ${t.ov.toFixed(1)}`:`：没有交叉，挤压 ${t.ov.toFixed(1)}`}${i===wi?'，选它':''}</p></div>`}).join('')}</div>`;
+    cap.textContent='第一个螺芴的 4 种摆法，绿框是罚分最低的。';
+    info.innerHTML='芴是一个刚性模板。以 X 为支点贴上去：镜像或不镜像（2 种）× 两个 * 谁对 a（2 种）= 4 种，每种再试 0、±10、±20、±30、±40° 九个转角，算罚分，取最低的。';
+    calc.style.display='';const wv=T[wi],lo=T.find(t=>t.ncross);
+    calc.innerHTML=`<div>罚分 = 挤压 + 100 × 键交叉数 + 0.002 × 转角 − 0.01 × 离中心距离</div><div>挤压：芴上每个原子离骨架原子近于 1.25 × L（程序里 L = 1.5，即 1.875），就加 10 ×（1.875 − 距离）²</div><div>朝里：${lo.ncross} 处交叉 = ${lo.ncross*100}，加挤压 ${lo.ov.toFixed(1)}，共 <b class="num">${lo.pen.toFixed(1)}</b></div><div>朝外：0 处交叉，挤压 ${wv.ov.toFixed(1)}，共 <b class="num">${wv.pen.toFixed(1)}</b>，选它</div>`;}
+  else{pic.innerHTML=`<div class="grid4"><div>${mol2d(d.flat,{hl:hlX(d.X),alt:'平铺'})}<p>平铺：芴原样贴上</p></div><div class="win">${mol2d(d.final,{hl:hlX(d.X),alt:'透视'})}<p>透视：压到 ${d.k} 倍，斜 ${d.lean}</p></div></div>`;
+    cap.textContent=`最终结果：${d.formula}，分子量 ${d.mw}，和你画的双螺芴一样。`;
+    info.innerHTML='螺芴实际上垂直于骨架平面。所以把芴在垂直于"朝外方向"的那个方向压到一半，再斜一点，看起来像立在骨架上，也不会和旁边的芴挤在一起。';
+    calc.style.display='';calc.innerHTML=`<div>新坐标：沿朝外方向 s' = s + ${d.lean} × t，垂直方向 t' = ${d.k} × t</div><div>平铺时最近的两个不相连原子只隔 ${d.gap.flat.min}，几乎叠在一起；透视后拉开到 ${d.gap.final.min}</div><div>例：一个芴原子原来 s = 2.0，t = 1.0，变成 s' = 2.0 + ${d.lean} × 1.0 = ${(2+d.lean).toFixed(1)}，t' = ${d.k} × 1.0 = ${d.k}</div>`}},
+6(){const s=st.s7,p=D.pick[s.b+'|'+s.s],h={};p.X.forEach(i=>h[i]='x');
+  pic.innerHTML=mol2d(p.mol,{hl:h,alt:'产物'});cap.textContent=`${s.b} 插在 ${s.s}，绿色是桥原子。`;
+  $('#s7calc').innerHTML=`<div>分子式 <b class="num">${esc(p.formula)}</b>，分子量 ${p.mw}</div><div>${p.sym?'保持了左右对称':'左右不对称'}</div><div class="mono">${esc(p.smiles)}</div>`;}
+};
+
+/* static parts */
+{const c=C23,F=[['全部 CH 配对',c.n_pairs],['隔 4 根键',c.n_d4],['不在同一环',c.n_notsame],['中间都稠合',c.n_fused]];
+ $('#funnel').innerHTML=F.map(([t,n])=>`<div><b>${t}</b><span style="width:${n/c.n_pairs*100}%"></span><em>${n}</em></div>`).join('');
+ $('#t2').innerHTML=c.cands.map((x,i)=>`<tr class="row" data-i="${i}" tabindex="0"><td>${esc(x.label||'—')}</td><td>${x.a}…${x.b}</td><td>${esc(x.type)}</td><td>${x.mid_deg.join('、')}</td><td class="${x.fused?'ok':'no'}">${x.fused?'通过':'中间有 CH'}</td></tr>`).join('');
+ const Fz=c.cands.filter(x=>x.fused&&!x.same_ring),mx=5.5;
+ $('#bars').innerHTML=Fz.map((x,i)=>`<div class="r" data-i="${i}" tabindex="0"><b>${esc(x.label||'—')}</b><div class="t"><span class="${x.ok?'':'far'}" style="width:${x.d/mx*100}%"></span></div><span>${x.d} Å</span></div>`).join('')+`<div class="cut" style="left:calc(4px + 3.2em + 8px + (100% - 7.6em - 24px) * ${c.cutoff/mx})"></div>`;
+ $('#s4smi').textContent=D.step4.bridge_smiles;$('#s5br').textContent=D.step5.bridges.join('、');
+ const nm={1:'插 1 处',2:'插 2 处'};$('#t5').innerHTML=D.step5.rows.map(r=>`<tr><td>${esc(r.sites)}</td><td>${r.raw}</td><td><b>${r.new}</b></td></tr>`).join('');
+ const cols=['#0b5d63','#3b6fd8','#e9a100','#e8452c'],parts=D.step5.rows.filter(r=>r.new);
+ $('#stack').innerHTML=parts.map((r,i)=>`<span style="flex:${r.new};background:${cols[i%4]}">${r.new}</span>`).join('');
+ $('#stackk').textContent=parts.map(r=>`${r.sites} ${r.new}`).join('，')+` = ${D.step5.total}`;
+ $('#bsel').innerHTML=D.lib.map(b=>`<option value="${esc(b.name)}">${esc(b.name)}  ${esc(b.smiles)}</option>`).join('');
+ const sn={'A1':'A1（单插一处）','B':'B（跨硼）','A1+A2':'A1 + A2（对称两处）','A1+A2+B':'三处都插'};
+ $('#ssel').innerHTML=D.site_opts.map(o=>`<option value="${esc(o)}">${esc(sn[o]||o)}</option>`).join('');
+ $('#bsel').value=st.s7.b;$('#ssel').value=st.s7.s;}
+
+function go(i){cur=Math.max(0,Math.min(N-1,i));S.forEach((s,k)=>s.classList.toggle('on',k===cur));
+  $$('#nav button').forEach((b,k)=>{if(k===cur)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')});
+  pic.onclick=null;R[cur]();$('#pos').textContent=`${cur+1} / ${N}`;$('#prev').disabled=cur===0;$('#next').disabled=cur===N-1;
+  if(location.hash!=='#step-'+(cur+1))history.replaceState(null,'','#step-'+(cur+1));}
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(b){go(+b.dataset.i);$('#fig').scrollIntoView?.({block:'nearest'})}};
+$('#prev').onclick=()=>go(cur-1);$('#next').onclick=()=>go(cur+1);
+document.addEventListener('keydown',e=>{if(/SELECT|INPUT|TEXTAREA/.test(e.target.tagName))return;if(e.key==='ArrowRight')go(cur+1);if(e.key==='ArrowLeft')go(cur-1)});
+$('#s1seg').onclick=e=>{const b=e.target.closest('button');if(b){st.s1.g=+b.dataset.v;R[0]()}};
+const rowPick=e=>{const r=e.target.closest('tr.row');if(r){st.s2.mode='path';st.s2.row=+r.dataset.i;R[1]()}};
+$('#t2').onclick=rowPick;$('#t2').onkeydown=e=>{if(e.key==='Enter')rowPick(e)};
+const barPick=e=>{const r=e.target.closest('.r');if(r){st.s3.row=+r.dataset.i;R[2]()}};
+$('#bars').onclick=barPick;$('#bars').onkeydown=e=>{if(e.key==='Enter')barPick(e)};
+$('#s3seg').onclick=e=>{const b=e.target.closest('button');if(b){Object.assign(st.s3,+b.dataset.v?{yaw:1.45,pitch:0.1}:{yaw:0,pitch:0});R[2]()}};
+$('#s4seg').onclick=e=>{const b=e.target.closest('button');if(b){st.s4.k=+b.dataset.v;R[3]()}};
+$('#s6seg').onclick=e=>{const b=e.target.closest('button');if(b){st.s6.k=+b.dataset.v;R[5]()}};
+$('#bsel').onchange=e=>{st.s7.b=e.target.value;R[6]()};$('#ssel').onchange=e=>{st.s7.s=e.target.value;R[6]()};
+$('#copy').onclick=async e=>{const p=D.pick[st.s7.b+'|'+st.s7.s];try{await navigator.clipboard.writeText(p.smiles);e.target.textContent='已复制'}catch(_){e.target.textContent='复制没成功，请手动选中'}setTimeout(()=>e.target.textContent='复制 SMILES',1800)};
+const fromHash=()=>{const m=/^#step-(\d)$/.exec(location.hash);go(m?+m[1]-1:0)};
+window.addEventListener('hashchange',fromHash);fromHash();
+}
+</script>
+</body></html>

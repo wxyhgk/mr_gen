@@ -1,0 +1,12 @@
+__pycache__/
+*.egg-info/
+build/
+.pytest_cache/
+# 跑出来的结果别进代码库
+*_out/
+run*/
+*.png
+!docs/*.png
+scripts/bridge_explainer/data.json
+scripts/bridge_explainer/index.html
+*.py[cod]

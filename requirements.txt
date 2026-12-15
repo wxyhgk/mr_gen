@@ -1,0 +1,9 @@
+rdkit
+numpy
+networkx
+pandas
+# 只有 scripts/ablation 里的分析脚本要用：
+scipy
+matplotlib
+# 测试：
+pytest

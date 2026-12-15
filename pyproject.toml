@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mr_gen"
+version = "0.1.0"
+description = "MR-TADF 分子生成：湾区插桥、规则串联、片段拼接、母核枚举 + xtb 初筛"
+requires-python = ">=3.9"
+dependencies = ["rdkit", "numpy", "networkx", "pandas"]
+
+[project.optional-dependencies]
+scripts = ["scipy", "matplotlib"]
+test = ["pytest"]
+
+[project.scripts]
+mr-gen = "mr_gen.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["mr_gen*"]
+
+[tool.setuptools.package-data]
+"mr_gen.fraglib" = ["library.tsv", "STABILITY_RULES.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: 跑得久的复现测试（几十秒）"]

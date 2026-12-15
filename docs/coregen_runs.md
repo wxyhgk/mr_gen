@@ -1,0 +1,187 @@
+# coregen：MR 母核自动生成 + xtb 初筛（2026-12-13 的运行记录）
+
+> 整理成 mr_gen 包以后，命令改成了 `mr-gen <命令>`（下面已经换好）。文中提到的 run1/、run_p5/、run_p9/、validation/ 等结果文件夹没有放进代码包，还在原来的 mr-gen 文件夹里。
+
+## 一、生成规则（coregen.py）
+
+在六边形格子上枚举 n 个六元环稠合成的骨架（去掉旋转、镜像重复和带洞的形状），再往顶点上放杂原子。
+
+| 规则 | 内容 | 依据 |
+|---|---|---|
+| R1 交替 | 六元环格子是二分图（相邻顶点类别相反）。所有 B 放一类顶点，所有给体（N/O/S）放另一类。这样 B 的空 p 轨道吸走和 B 同类碳上的电子（LUMO），N 的孤对推到和 N 同类的碳上（HOMO），两类碳正好错开 | Hatakeyama 2016 Adv. Mater. 28, 2777（DABNA，多重共振）；Mamada…Hatakeyama 2024 Chem. Soc. Rev. 53, 1624（HOMO 在 N 的邻/对位，LUMO 在 B 的邻/对位）；Pershin 2019 Nat. Commun. 10.1038/s41467-019-08495-5（短程电荷转移，交替分布）。本目录 validation/ 的对照实验也支持（见下） |
+| R2 1,4-BX 环 | 含杂原子的六元环里只能是一个 B 加一个给体，且处于对位 | 同上；DABNA、DOBNA、ν-DABNA 都是这种环 |
+| R3 | 每个 B 至少在两个 1,4-BX 环里 | 已知 MR 母核全满足 |
+| R4 | 杂原子互不相连（不出 B–N、N–N 键） | 本代码只做 B/N 分开的 MR 类，B–N 直接相连的 BN-芳烃是另一类 |
+| R5 | 剩下的碳必须能画出凯库勒式 | 价键要求 |
+| R6 | 每个碳都要落在某个全碳苯环里，不出现 B–CH=CH–X 这种裸露的乙烯片段 | 硼要完全嵌在平面骨架里才对空气、水稳定：Zhou…Yamaguchi 2012 JACS（平面化三芳基硼）。B 只放三连顶点也是为这个 |
+| 可选 --cz | N-苯基闭环成咔唑 | 咔唑型 CzBN/BCzBN 峰更窄、红移，且把最弱的环外 C–N 键锁进环里：Xu 2020 Adv. Opt. Mater.；Wang…Duan 2023 Sci. Adv. eadh1434 |
+
+自检：生成器不看任何已知分子，自己找回了 DABNA-1、DOBNA、OBN、ν-DABNA 的骨架。
+
+注意：
+- 文献里对"必须对位"并非铁律（Cai…Wang 2026 Chem. Sci. 认为 C–C 连接方式更关键）。所以 `--relax` 可以放开，把间位的也生成出来。
+- 两个 B 的母核在 9 个环以下不存在（R1–R6 约束下最小的就是 ν-DABNA 那种 9 环骨架）。
+
+## 二、xtb 初筛（xtb_screen.py → rank.py）
+
+每个分子的计算流程：
+
+1. RDKit 建 3D 结构，GFN2-xTB 优化 S0。
+2. GFN2 三重态（--uhf 2）优化 T1，再做两个单点，得到 S0↔T1 总重组能 λ。
+3. sTDA-xTB 计算 S1、T1、ΔEST、振子强度 f。
+
+**门槛**（不过就淘汰）：
+- f ≥ 0.1
+- S1 主要是 HOMO→LUMO（振幅 ≥ 0.8）
+- HOMO 和 LUMO 各有 90% 以上在骨架上
+- B 保持平面
+- HOMO/LUMO 质心距离 ≤ 2.5 Å。MR 是短程电荷转移（Pershin 2019），已知母核在 0.7–2.1 Å
+- 骨架偏离平面的均方根 ≤ 0.8 Å。扭曲会展宽光谱、降低稳定性（Sci. Adv. 2023），已知母核最大 0.57 Å
+
+**打分**：λ、ΔEST、HOMO/LUMO 原子重叠三项在池子里的百分位取平均，越小越好。
+- λ 越小，峰越窄：Penfold 2022 J. Mater. Chem. C 10.1039/d1tc04748e，重组相关量和 FWHM 相关，R² 约 0.7。
+- ΔEST 只用于相对排序。sTDA/TDA 会系统性高估 MR 的 ΔEST：DABNA-1 这里算出 0.56 eV，实验约 0.15–0.18 eV，和 Pershin 2019 的 TD-DFT 结果一样。要准确值得用 SCS-CC2 或双杂化泛函。
+
+**颜色校正**：S1(sTDA) − 0.52 eV。三个参考点：
+
+| 母核 | sTDA S1 (eV) | 校正后 | 文献 |
+|---|---|---|---|
+| DABNA-1 | 3.218 | 460 nm | 约 460–462 nm |
+| ν-DABNA 骨架 | 3.149 | 472 nm | 468–469 nm |
+| DOBNA | 3.642 | 397 nm | 396–398 nm |
+
+**稳定性（bde.py，只算前 40 名）**：计算环外 C–N/C–O/C–S 键的中性和阴离子键能。
+- 依据：MR 发光体里最弱的是 C–N 键，阴离子态最弱（Sci. Adv. 2023）。
+- GFN2 绝对值偏高约 1 eV。DABNA-1 这里算出中性 4.85、阴离子 2.85 eV，文献 DFT 对 t-DABNA 是 3.88 / 1.72 eV。所以只能和 DABNA-1 比相对高低。
+- 标 locked 的分子没有环外杂原子键。但环内 C–S 键这里没算：Meng 2023 Nat. Commun. 说 C–S 键在 T1 下会断；Ochi 2025 Mater. Horiz. 又报告 S 类似物的寿命反而更长。这一点要专门算。
+
+## 三、校验（validation/）
+
+- **守规则 vs 违反规则**：250 个守规则的母核，对比 220 个同环数、同组成、但 B/给体处于间位（违反 R1/R2）的对照。
+
+  | 指标 | 分开两组的 AUC |
+  |---|---|
+  | 能隙 | 0.95 |
+  | ΔEST | 0.87 |
+  | HOMO/LUMO 重叠 | 0.80 |
+  | λ | 0.71 |
+
+  综合分的分布见 validation.png。
+- **已知母核的名次**：在这 470 个分子组成的池子里，6 个已知母核排第 1（ν-DABNA）、2（CzBN）、12（DABNA-1）、19（DOBNA）、39（OBN）、87（9 号分子），共 358 个过门槛。
+- **已知母核之间的排序**：按 λ 排是 ν-DABNA 39 < CzBN 64 < DOBNA 88 < DABNA-1 100 meV，和实验峰宽顺序一致（ν-DABNA 18 nm 最窄）。
+
+## 四、run1 结果
+
+| 步骤 | 数量 |
+|---|---|
+| 生成 | 2,166 个（8 环以内全部 1,438；9 环双硼 228；10 环双硼随机抽 500） |
+| 第一轮 xtb，不算 T1 | 1,775 个过门槛 |
+| 第二轮：前 300 名，加上前 80 名的咔唑闭环变体 | 553 个，补算 λ |
+| 加上短程 CT 和平面性门槛后 | 152 个 |
+
+- ν-DABNA 骨架在 152 个里排第 9，DABNA-1 排第 146。
+- 文件：
+  - ranked.csv：全部排序，附键能
+  - top.csv：前 60 名
+  - showcase.png：四类各前 4 名
+  - top24.png
+  - xyz/：GFN2 优化后的 S0 结构
+
+## 五、复现
+
+```bash
+bash scripts/install_tools.sh ~/tools && source ~/tools/env.sh
+pip install -e .
+mr-gen coregen --rings 3-8 --out s8.csv                 # 单硼为主
+mr-gen coregen --rings 9 --nb 2 --nx 3-4 --max-heavy 64 --out s9.csv
+mr-gen xtb-screen prod.csv s1.csv --no-t1 --nproc 4     # 第一轮
+mr-gen stage2-pick s1.csv prod.csv s2_in.csv --n 300 --cz-top 80
+mr-gen xtb-screen s2_in.csv s2.csv --nproc 4 --keep-xyz xyz
+mr-gen rank s2.csv --known validation/known_out.csv --meta s2_in.csv --outdir out
+mr-gen bde some_top.csv bde.csv                         # 需要 T1_ad 列
+mr-gen draw out/top.csv top.png
+```
+
+4 核机器：第一轮约 50 分钟，第二轮约 25 分钟。
+
+## 没做的
+
+- 查新：PubChem 在这个环境里访问不了，所以没有查哪些已经被报道过。B2O4 双 DOBNA 这类结构很可能已有人做过。
+- 合成可行性没有评估。
+- 环内 C–S、C–O 键的稳定性没有算。
+- ΔEST 的准确值需要用 SCS-CC2 或双杂化泛函复算。
+
+## 消融实验：去掉 MR 规则，只按物理目标排序（ablation/）
+
+目的：看 R1–R3 这些 MR 规则是不是"物理上自己会冒出来"，还是我们把答案塞给了程序。
+
+**生成**（`mr-gen free-gen --all`）：只用通用化学规则——价态、杂原子不相连、凯库勒式、每个碳在某个苯环里；
+骨架 4–7 个六元环，其中 0–2 个缩成五元环（每个五元环恰好一个 N/O/S，休克尔芳香），1 个 B，1–3 个给体，B 和给体位置不限。
+穷举得全集 18,777 个（`free_all.csv`），其中带五元环的 8,183 个。全集里碰巧满足全部 MR 规则（MR_all）的只有 2.1%。
+DABNA-1、DOBNA、OBN 自然在全集里；CzBN（要 9 个环）、ν-DABNA（两个 B）、azaCzBN（吡啶 N）不在。
+
+**抽样**：全集均匀随机 1,500 个（pandas `sample(random_state=1)`），再补进 DABNA-1、DOBNA、OBN 三个（spike=1）→ `sample.csv`。
+xtb_screen.py 全套（含 T1）算完 1,502 个，f1 ≥ 0.1 的 1,273 个进排序池。
+
+**排序**（`scripts/ablation/rank_free.py`）：只留 f1 ≥ 0.1；分数 = lam、dEST、olap_HL 三个百分位的平均。
+主程序里的 d_HL、plane_rms、core_H/L、S1_amp、B_pyr 门槛全部去掉（它们是看着已知 MR 母核定的）。
+
+**结果**（`archive/ablation_results/summary.txt`、`enrichment.csv`、`enrichment.png`、`top24_free.png`、`mr_found.png`）：
+- 前 50 名里 MR_all 12%，随机基线 2.3%，约 5.3 倍（Fisher p = 0.0006）。富集的是"B 有两个对位给体"（R3，3.9 倍）；单看交替（R1）不富集（28% vs 33%）。
+- 但前 50 名 88% 不是 MR：大多是 B 挂苯基、HOMO/LUMO 质心相距 4–6 Å 的长程给体–受体分子。
+- 单按 lam 排，前 50 名 MR_all 18%；单按 dEST 或 olap_HL 排，前 50 名 MR_all 0%，全是长程电荷转移。
+  → 在 xtb 层面，能把 MR 和普通 D–A 分开的是"重组能小（发射窄）"，不是 ΔEST 小。
+- 已知母核名次（共 1,273）：DABNA-1 103、DOBNA 131、OBN 246；空间外参照 ν-DABNA 约第 8、CzBN 约第 22。
+- 五元环：带五元环的 MR 分子 lam 最低（F11368 72 meV、F11847 83 meV、F12422 85 meV；DABNA-1 100 meV）。
+结论：主程序的 R1–R3 和 d_HL ≤ 2.5 Å 门槛不是多余的——它们补上了 xtb 的 ΔEST/重叠管不到的两件事：短程电荷转移（窄发射）和 B 嵌入骨架。
+
+复现：
+```
+mr-gen free-gen --all --out free_all.csv          # ~7 分钟
+# 抽样见 working notes：sample(n=1500, random_state=1) + 3 个已知
+mr-gen xtb-screen sample.csv sample_out.csv --workdir wd --nproc 4    # ~50 分钟（4 核）
+python3 scripts/ablation/rank_free.py sample_out.csv sample.csv --known validation/known_out.csv --outdir results
+python3 scripts/ablation/plot_free.py results/ranked_free.csv --outdir results
+```
+
+## 五元环版主生成器（coregen5.py, run_p5/）
+
+规则：在 coregen.py 的 R1–R6 上加 P1——六元环缩成五元环（删掉只属于该环的一个二连顶点），
+每个五元环恰好 1 个给体（N/O/S，休克尔 6π，吡咯/呋喃/噻吩型），五元环里不放 B（硼杂环戊二烯反芳香）。
+有五元环后图不再是二分图，R1 交替改用最短路奇偶判断（B–给体奇数，给体–给体偶数）。
+校验：4–7 环范围内与消融实验里"满足全部 MR 规则且带五元环"的 114 个分子逐个一致。
+
+run_p5：
+- prod.csv：4–8 环、1 个五元环、1 个 B、2–4 个给体 → 1,539 个（7 环 114，8 环 1,425），全是第一轮没有的。
+- prod_r9.csv：9 环 → 12,234 个（2 个五元环的 1,227 个），其中不含 S 的 3,647 个。还没算 xtb。
+- stage1_out.csv：1,539 个不算 T1，1,412 个过门槛。
+- stage2_in.csv / stage2_out.csv：总分前 200 + 不含 S 前 100 + 39 个咔唑闭环 = 308 个，含 T1，183 个过全部门槛。
+- combined/ranked.csv：和 run1 第二轮合在一起排（335 个过门槛）；combined/ranked_noS_noSe.csv：只过滤掉含 S/Se 的（79 个）。
+- top_pent12.png、top_noS12.png、top_pent_noS8.png。
+要点：单 B 母核前 20 名里 12 个带五元环，最好的单 B 是 P00440（总第 15，lam 95 meV，ΔEST 0.37，约 478 nm），但几乎都含 S。
+不含 S 的五元环母核 102 个里 58 个因 d_HL > 2.5 Å 被淘汰，过门槛的 lam 中位数 144 meV（DABNA-1 100）。
+
+关于 S（用户倾向去掉 S/Se）：Meng 2023 Nat. Commun.（10.1038/s41467-023-39697-7）：C–S 和 C–N 一样会在 T1 断，BDE − E_T1 越小寿命越短；
+Ochi 2025 Mater. Horiz.（10.1039/d5mh01353d）：母核 O→S 后 kRISC 约 3 倍、LT50 3.3 倍。两者都成立，S 好不好要看具体 C–S 键在 T1 下的余量。
+
+复现：
+```
+mr-gen coregen5 --rings 4-8 --pent 1-2 --nb 1 --nx 2-4 --out prod.csv           # ~6 分钟
+mr-gen xtb-screen prod.csv stage1_out.csv --workdir wd --nproc 4 --no-t1
+mr-gen stage2-pick stage1_out.csv prod.csv all_gated.csv --n 5000 --cz-top 0      # 然后取前 200 + 不含 S 前 100 + 前 40 的咔唑闭环
+mr-gen xtb-screen stage2_in.csv stage2_out.csv --workdir wd2 --nproc 4
+mr-gen rank run1/stage2_out.csv run_p5/stage2_out.csv --known validation/known_out.csv --meta run1/stage2_in.csv run_p5/stage2_in.csv --outdir run_p5/combined
+```
+
+## 9 环、不含 S 的五元环母核（run_p9/）
+
+- 输入：run_p5/prod_r9.csv 里去掉含 S 的 → prod_r9_noS.csv，3,647 个（9 个环，1–2 个五元环）。
+- 第一段（不算 T1）：3,644 个算完；3,058 个过 f1/amp/core/B_pyr，1,921 个再过 d_HL ≤ 2.5 和 plane_rms ≤ 0.8。
+- 第二段：`stage2-pick --full-gate`（原 pick2.py）按 ΔEST+重叠百分位取前 250 个，再给前 40 个加咔唑闭环变体 210 个，共 460 个补算 T1 重组能；359 个过全部门槛。
+- 合并排序：combined/ranked.csv（run1 + run_p5 + run_p9 第二段 + 已知母核，694 个过门槛；加了 src、kind2、n5、hasS 列），
+  combined/ranked_noS_noSe.csv（438 个，只过滤）。百分位打分随池子变，和 run_p5/combined 的名次不能直接比。
+- 不含 S/Se 前 50：run_p9 31 个、run1 17 个、已知 2 个。最好的单 B 母核 Q10709cz13（B1N3，lam 76 meV，ΔEST 0.35 eV，约 498 nm）排第 2；
+  run_p9 的 lam 中位 118 meV，比 7–8 环不含 S 的 144 低。前排多是咔唑/吲哚并咔唑型（和 CzBN 一族相近），新颖性没查。
+- 图：top_noS12.png（不含 S/Se 总榜前 12），top_p9_noS12.png（9 环里前 12；图上的 # 是不含 S 榜的名次）。
+- 复现：mr-gen xtb-screen prod_r9_noS.csv stage1_out.csv --no-t1；mr-gen stage2-pick s1_out.csv prod_r9_noS.csv stage2_in.csv --n 250 --cz-top 40 --full-gate；
+  mr-gen xtb-screen stage2_in.csv stage2_out.csv --keep-xyz xyz；mr-gen rank run1/stage2_out.csv run_p5/stage2_out.csv run_p9/stage2_out.csv --known validation/known_out.csv --outdir run_p9/combined
