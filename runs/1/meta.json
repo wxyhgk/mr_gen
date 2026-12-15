@@ -1,0 +1,18 @@
+{
+ "run_id": "1",
+ "time": "2026-12-15 09:31",
+ "n_total": 200,
+ "n_shown": 200,
+ "params": {
+  "GEN": "assemble",
+  "N": "200",
+  "CORES": "",
+  "BAN": "",
+  "STEPS": "",
+  "BRIDGES": "",
+  "SEED": "1",
+  "EXTRA": ""
+ },
+ "command": "mr-gen assemble --out job_out --n 200 --seed 1",
+ "run_url": "https://github.com/wxyhgk/mr_gen/actions/runs/49438870422"
+}
