@@ -10,3 +10,7 @@ run*/
 scripts/bridge_explainer/data.json
 scripts/bridge_explainer/index.html
 *.py[cod]
+# 网页生成的本地输出
+job_out/
+pages_part/
+site/

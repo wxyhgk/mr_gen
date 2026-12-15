@@ -1,0 +1,144 @@
+# 网页一键生成分子：在 Actions 页面点 Run workflow，填参数，跑完结果发布到 GitHub Pages。
+# 用法见 README 的「在网页上生成」一节。
+name: 生成分子
+
+on:
+  workflow_dispatch:
+    inputs:
+      generator:
+        description: "生成器：assemble=片段拼接，pipeline=规则串联，bridge=湾区插桥"
+        type: choice
+        options: [assemble, pipeline, bridge]
+        default: assemble
+      n:
+        description: "要多少个分子（只对 assemble 有用；上限 50000）"
+        type: number
+        default: 500
+      cores:
+        description: "母核，逗号隔开。assemble 填核名（DABNA1,CzBN,azaCzBN,DOBNA,OBN,DSBNA,SBN,OBS,SeBN）；pipeline/bridge 填核名或 SMILES。留空=默认"
+        type: string
+        default: ""
+      ban_elements:
+        description: "不要含这些元素的分子，例如 S,Se。留空=不限"
+        type: string
+        default: ""
+      steps:
+        description: "pipeline 的步骤，例如 aza:n=0-1; bridge:n=1-2,bridges=spiroF/O; subst:n=0-2,per_mol=12。留空=默认流程"
+        type: string
+        default: ""
+      bridges:
+        description: "bridge 用哪些桥，逗号隔开，例如 spiroF,CMe2,O。留空=全部 12 种"
+        type: string
+        default: ""
+      seed:
+        description: "随机种子（换一个数就换一批）"
+        type: number
+        default: 1
+      show:
+        description: "网页上画多少个分子（全部分子都在 CSV 里）"
+        type: number
+        default: 300
+      extra:
+        description: "其他参数，原样加在 mr-gen 命令后面，例如 --max-mw 1000 --deut 0.5"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GEN: ${{ inputs.generator }}
+      N: ${{ inputs.n }}
+      CORES: ${{ inputs.cores }}
+      BAN: ${{ inputs.ban_elements }}
+      STEPS: ${{ inputs.steps }}
+      BRIDGES: ${{ inputs.bridges }}
+      SEED: ${{ inputs.seed }}
+      EXTRA: ${{ inputs.extra }}
+      SHOW: ${{ inputs.show }}
+      RUN_NO: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: 安装 mr_gen 和 RDKit
+        run: pip install .
+
+      - name: 生成分子
+        run: python scripts/web/run_job.py job_out
+
+      - name: 做这次运行的网页
+        run: python scripts/web/build_site.py run job_out pages_part --run-id "$RUN_NO" --show "$SHOW"
+
+      - name: 上传结果（Actions 页面可下载）
+        uses: actions/upload-artifact@v4
+        with:
+          name: mr_gen-run-${{ github.run_number }}
+          path: job_out
+
+      - name: 上传网页
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages-part-${{ github.run_number }}
+          path: pages_part
+          include-hidden-files: true
+
+  publish:
+    needs: generate
+    runs-on: ubuntu-latest
+    # 同时跑完的几次运行排队发布，免得互相覆盖
+    concurrency:
+      group: gh-pages-publish
+      cancel-in-progress: false
+    env:
+      RUN_NO: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages-part-${{ github.run_number }}
+          path: pages_part
+
+      - name: 取出 gh-pages 分支（第一次运行时新建）
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git fetch --depth=1 origin gh-pages
+            git worktree add --detach site FETCH_HEAD
+          else
+            git worktree add --detach site
+            cd site
+            git checkout --orphan gh-pages
+            git rm -rfq .
+          fi
+
+      - name: 加入这次运行，重建首页
+        run: |
+          mkdir -p site/runs
+          rm -rf "site/runs/$RUN_NO"
+          cp -r "pages_part/runs/$RUN_NO" "site/runs/$RUN_NO"
+          python3 scripts/web/build_site.py index site
+
+      - name: 推到 gh-pages
+        run: |
+          cd site
+          git add -A
+          git commit -q -m "第 $RUN_NO 次运行"
+          git push origin HEAD:refs/heads/gh-pages
+
+      - name: 网页地址
+        run: |
+          owner="${GITHUB_REPOSITORY%%/*}"; repo="${GITHUB_REPOSITORY#*/}"
+          echo "### 结果：https://${owner,,}.github.io/${repo}/runs/${RUN_NO}/" >> "$GITHUB_STEP_SUMMARY"
+          echo "（GitHub Pages 要在仓库 Settings → Pages 里开过一次，发布后约一两分钟能打开）" >> "$GITHUB_STEP_SUMMARY"

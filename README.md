@@ -16,6 +16,57 @@ xtb 初筛和键能计算还要 xtb 和 sTDA：`bash scripts/install_tools.sh ~/
 
 不想装也行：在仓库根目录用 `python -m mr_gen <命令> ...`。
 
+## 在网页上生成（不用装任何东西）
+
+仓库里带了一个 GitHub Actions 工作流 `.github/workflows/generate.yml`：在 GitHub 网页上点按钮、填参数，
+GitHub 的服务器就会装好 RDKit、跑 `mr-gen`，跑完把结果做成网页（分子结构图、可搜索、可下载 CSV 和 zip）。
+
+### 第一次：开 GitHub Pages（只做一次）
+
+1. 先按下面「每次生成」跑一次。跑完后仓库里会多一个 `gh-pages` 分支，网页文件都在里面。
+2. 打开仓库的 **Settings → Pages**，在 **Build and deployment** 下面：
+   **Source** 选 **Deploy from a branch**，**Branch** 选 **gh-pages**，文件夹选 **/ (root)**，点 **Save**。
+3. 等一两分钟，网址是 **https://wxyhgk.github.io/mr_gen/** （首页列出历次运行）。
+
+注意：免费账号只有**公开仓库**能开 Pages；公开后网页和结果谁都能看到。仓库设成私有的话，
+Pages 用不了，但每次运行的结果仍然能在 Actions 里下载（见下面第 5 步）。
+
+### 每次生成
+
+1. 打开仓库的 **Actions** 标签页（或者在网页首页点「生成新一批」）。
+2. 左边选 **生成分子**。
+3. 右边点 **Run workflow**，弹出一张表，按需要填（都有默认值，直接跑也行）。
+4. 点绿色的 **Run workflow**。几千个分子几分钟跑完；上限 50000 个可能要半小时以上。
+5. 跑完以后：
+   - 网页：`https://wxyhgk.github.io/mr_gen/runs/<运行编号>/`，首页刷新就能看到新的一行；
+   - 或者点进这次运行，最下面 **Artifacts** 里的 `mr_gen-run-<编号>` 是全部输出文件（zip）。
+
+`Run workflow` 按钮只在工作流文件位于仓库**默认分支**上时出现。
+
+### 表里各项
+
+| 项 | 意思 |
+|---|---|
+| 生成器 | `assemble` 片段拼接（最常用）、`pipeline` 规则串联、`bridge` 湾区插桥 |
+| 分子数 | 要多少个不同的分子，只对 assemble 有用，1–50000 |
+| 母核 | 逗号隔开。assemble 填片段库里的核名（`mr-gen assemble --list` 第一段）；pipeline / bridge 可以填核名或 SMILES。bridge 留空默认用 azaCzBN（9 号分子） |
+| 不要的元素 | 例如 `S,Se`。assemble 在生成时就排除，pipeline / bridge 跑完再删 |
+| 步骤 | pipeline 的 `--steps`，写法见上面「规则串联」 |
+| 桥 | bridge 的 `--bridges`，例如 `spiroF,CMe2,O` |
+| 随机种子 | 换一个数就换一批分子；同样的参数和种子结果一样 |
+| 网页上画多少个 | 只影响网页上画图的个数，CSV 里永远是全部 |
+| 其他参数 | 原样加在命令后面，例如 `--deut 0.5 --max-mw 1000`（各命令的 `--help` 里有） |
+
+每一页上都写着这次实际跑的命令，想在自己电脑上复现就照抄。
+网页由 `scripts/web/run_job.py`（把表里的值变成 mr-gen 命令）和 `scripts/web/build_site.py`（画图、做网页）生成，
+本地也能跑：
+
+```bash
+GEN=assemble N=200 BAN=S,Se python scripts/web/run_job.py job_out
+python scripts/web/build_site.py run job_out site --run-id 1
+# 用浏览器打开 site/index.html
+```
+
 ## 命令一览
 
 ```bash
@@ -120,6 +171,7 @@ mr_gen/                 包
   fraglib/              splice.py、assemble.py、stability.py、library.tsv、STABILITY_RULES.md
   coregen/              coregen.py、coregen5.py、free_gen.py、xtb_screen.py、stage2_pick.py、rank.py、bde.py、draw.py
 scripts/                不属于包、要的时候手动跑的脚本
+  web/                  网页一键生成：run_job.py（表单 → 命令）、build_site.py（结果 → 网页）
   install_tools.sh      装 xtb 和 sTDA
   fraglib/              merge_runs.py（合并并行结果）、draw_sample.py、draw_spiro.py（从结果里挑分子画图）
   ablation/             rank_free.py、plot_free.py（消融实验的统计和画图，要 scipy、matplotlib）
@@ -127,6 +179,7 @@ scripts/                不属于包、要的时候手动跑的脚本
 docs/coregen_runs.md    母核生成的规则依据和运行记录
 archive/                一次性脚本和旧结果，只留作记录（见 archive/README.md）
 tests/                  pytest
+.github/workflows/generate.yml   网页一键生成的工作流
 ```
 
 `scripts/` 里的脚本要先 `pip install -e .`（它们用 `from mr_gen ... import`）。
