@@ -81,7 +81,7 @@ mr-gen <命令> --help        # 看某个命令的参数（参数和原来的脚
 | `assemble` | fraglib/assemble.py | 从片段库随机拼分子，带文献稳定性规则 |
 | `coregen` | coregen/coregen.py | 在六边形格子上枚举 MR 母核 |
 | `coregen5` | coregen/coregen5.py | 带五元环的 MR 母核 |
-| `free-gen` | coregen/ablation/free_gen.py | 消融对照：去掉 MR 规则的母核 |
+| `free-gen` | coregen/ablation/free_gen.py | 消融对照：去掉 MR 规则的母核；可选 C=O 受体、七元环、B–N 键 |
 | `xtb-screen` | coregen/xtb_screen.py | xtb 初筛：S0/T1 优化、重组能、sTDA 激发态 |
 | `stage2-pick` | coregen/stage2_pick.py（和 run_p9/pick2.py） | 第一轮结果挑进第二轮，加咔唑闭环变体 |
 | `rank` | coregen/rank.py | 门槛 + 百分位打分排序 |
@@ -169,6 +169,21 @@ mr-gen rank2 out.csv --outdir out                               # 新旧分数�
 新分数 = 发射半峰宽估计（Huang–Rhys）、ΔEST、HOMO/LUMO 质心距离、硼的 OH⁻ 亲和能，四项百分位等权，
 不写任何 B/N 结构规则。完全放开生成（不加 B/N 规则）时，前 50 名 MR 从旧分数的 10% 升到 32%，
 长程 D–A 从 82% 降到 16%。细节见 docs/coregen_runs.md 最后一节。
+
+### 6. 三条新生成规则（free-gen 选项，默认不开）
+
+```bash
+mr-gen free-gen --all --acceptor both --hept 1 --bn --id-prefix G --nproc 4 --out free3_all.csv
+```
+
+| 选项 | 放开什么 | 怎么放 |
+|---|---|---|
+| `--acceptor CO` / `both` | 受体可以是羰基 C=O（DiKTa/QAO 类） | 羰基碳只放六元环的二连顶点，1–2 个；不进五元环，不挨着其它杂原子 |
+| `--hept 1` | 一个七元环 | 在只属于一个六元环的边中间插一个顶点；插进去的位置只能放杂原子或受体 |
+| `--bn` | B 和 N 直接成键（1,2-氮杂硼杂苯） | 挨着 B 的给体位只能放 N；其它杂原子之间仍不相连 |
+
+不加这些选项时输出和以前逐字节一样。MR 判定和 OH⁻ 亲和能都扩展到了羰基受体；含七元环的分子，
+平面门槛改看每个六元环自己的平整度（`rank.plane_ok`）。结果见 docs/coregen_runs.md「规则三轮」。
 
 xtb 门槛、打分、颜色校正、键能的依据，以及 run1 / run_p5 / run_p9 和消融实验的结果，都在
 [`docs/coregen_runs.md`](docs/coregen_runs.md)（原来的 coregen/README.md）。

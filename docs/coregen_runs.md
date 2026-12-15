@@ -234,3 +234,57 @@ mr-gen coregen5 --rings 4-7 --pent 1-2 --nb 1 --nx 1-3 --donors N,O,S --out core
 mr-gen xtb-screen all_in.csv all_out.csv --hess --boh --nproc 4       # 4 核约 4.5 小时
 python3 scripts/score2/compare_pools.py all_out.csv pools.csv --outdir results
 ```
+
+## 规则三轮：C=O 受体、七元环、B–N 键（2026-12-15）
+
+结果目录（不在仓库里）：频道文件夹 `mr_gen_runs/rules3/`（`results/summary.txt`、`compare.csv`、`ranked_free3.csv`、
+`extra_ranks.csv`、`top12_free3.png`、`mr_in_pool.png`；全集 `free3_all.csv`）。
+
+**三条规则**（`free-gen` 选项，默认不开，不开时输出逐字节不变）：
+- `--acceptor both`：受体是 1 个 B，或 1–2 个羰基 C=O（DiKTa/QAO 类）。羰基碳只放六元环的二连顶点（环外双键连 O），
+  不进五元环，不挨着别的杂原子位（没有酰胺、1,2-二酮）。同一分子不混用 B 和 C=O。
+- `--hept 1`：最多一个七元环。在只属于一个六元环的边中间插一个顶点（和五元环的"缩环"对称）。
+  插进去的顶点不在任何苯环里，按 G5 只能放杂原子/受体。不要求休克尔：七元环能折成船式避开反芳香性
+  （二苯并氮杂䓬、硼杂䓬都是稳定化合物）。不加螺旋烯。
+- `--bn`：B 和给体位可以相邻，那个位只能放 N（1,2-氮杂硼杂苯）；其它杂原子之间仍不相连。
+
+**MR 判定扩展到 C=O**（`rank2.mr_labels`、`free_gen.labels_multi`，两者逐个对过）：受体 = B，没有 B 时是环上的羰基碳。
+R1 受体–给体奇数步、给体之间和受体之间偶数步；R2 含杂原子的六元环恰好一个受体 + 一个对位给体；
+R3 有原子同时在两个以上 1,4-受体/给体环里（B 型 = B 有两个对位给体，和以前一样；DiKTa 型 = N 有两个对位羰基）。
+吖啶酮、氧杂蒽酮这类只有一对对位的不算 MR。含 B–N 键的六元环不满足 R2，所以 B–N 分子都不算 MR。
+`OH_aff` 对羰基受体算 OH⁻ 加到羰基碳上的亲和能。
+
+**七元环的平面门槛**（`rank.plane_ok`，只在 `rank` / `stage2-pick --full-gate` 里用，rank2 本来就没有平面门槛）：
+七元环分子整体 plane_rms 中位数 0.65–0.76 Å（不含七元环的 0.10–0.26），改看每个六元环自己的平整度 plane_rms_hex ≤ 0.30 Å
+（不含七元环、已过 0.8 门槛的 327 个分子的 99% 分位 0.32）。七元环分子 99% 能过；它们不平的代价体现在半峰宽上：
+fwhm 中位数 B 型 118 meV、C=O 型 173 meV（不含七元环的 76、73）。
+
+**全集**：117,489（老全集 18,777 全在里面）。B 型 76,150、C=O 型 41,339；含七元环 56,622；含 B–N 键 45,545。
+MR：B 型 394（和以前一样），C=O 型 44。**DiKTa 自己生成出来了**（G00080，5 环、2 个 C=O、1 个三连 N）。
+
+**排序池**：随机 600（种子 1）+ 4 个文献分子（DABNA-1、DOBNA、OBN、DiKTa），xtb 全部算完；进排序池（f1 ≥ 0.1）448。
+池里 MR 只有 6 个（1.3%；score2 基线 17 个，3.3%）：空间变大 6 倍，MR 没怎么增加，随机样本里 MR 被稀释。
+
+| | score2 基线（free 组） | 规则三轮 |
+|---|---|---|
+| 排序池 / 池里 MR | 523 / 17（3.3%） | 448 / 6（1.3%） |
+| 前 50 MR | 32% | 8% |
+| 池里 MR 进前 50 | 16 / 17 | 4 / 6 |
+| 前 50 长程 D–A | 16% | 12% |
+| DABNA-1 / DOBNA / OBN | 9 / 8 / 13 | 2 / 24 / 16 |
+| DiKTa | — | 63 |
+
+前 50 里 C=O 型 29 个（都不是 MR：吖啶酮、氧杂蒽酮、硫杂蒽酮式的单对对位，半峰宽估计 24–31 meV，比 DABNA-1 还窄）、
+七元环 3 个、B–N 13 个。前 50 被这类刚性单羰基分子占了一半，是前 50 MR 比例掉下来的主因之一。
+两个可能偏向羰基的地方：OH_aff 羰基中位数 26、硼 36 kcal/mol（去掉 OH_aff 后 DOBNA 升到第 2，前 50 MR 10%）；
+羰基化合物的 T1 可能是 n→π*，半峰宽用 T1 梯度近似 S1，对它们不一定准。没做 DFT。
+另把 43 个没抽中的 C=O 型 MR 一个个放进池里：名次中位数 97 / 449，7 个进前 50。
+
+复现：
+```bash
+mr-gen free-gen --all --acceptor both --hept 1 --bn --id-prefix G --nproc 4 --out free3_all.csv   # 4 核约 25 分钟
+python3 scripts/rules3/make_pool.py free3_all.csv ../score2/all_out.csv --n 600 --seed 1        # 能复用 score2 的就复用
+mr-gen xtb-screen xtb_in.csv xtb_out.csv --hess --boh --nproc 4                                  # 634 个，4 核约 2 小时
+python3 scripts/rules3/compare.py xtb_out.csv reuse_out.csv --meta free3_all.csv --pool pool_in.csv \
+    --extra co_mr_in.csv --baseline ../score2/results/compare_all.csv --outdir results
+```
