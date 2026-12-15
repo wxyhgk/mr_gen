@@ -19,10 +19,11 @@ rank2：只用物理量的新打分（不写任何 B/N 结构规则），和旧�
   去掉了 olap_HL（它和 dEST 一样奖励长程 CT）。
 另给一个 Pareto 排名：四项上谁都不被别人全面压过的是第 1 层，依次往下；层内按新分数排。
 
-MR 判定（沿用消融实验，只用来事后统计，不进打分）：
-  R1_alt  B 与给体的最短路距离都是奇数，给体之间都是偶数
-  R2_para 凡是含杂原子的六元环，都恰好是一个 B + 一个对位给体
-  R3      B 至少有两个对位给体
+MR 判定（沿用消融实验，只用来事后统计，不进打分；受体 = B，没有 B 时是环上的羰基碳）：
+  R1_alt  受体与给体的最短路距离都是奇数，给体之间、受体之间都是偶数
+  R2_para 凡是含杂原子的六元环，都恰好是一个受体 + 一个对位给体
+  R3      有原子在两个以上 1,4-受体/给体环里（B 型：B 至少两个对位给体；DiKTa 型：N 有两个对位羰基）
+  OH_aff 对羰基受体算的是 OH⁻ 加到羰基碳上的亲和能（xtb_screen 第 5 条）。
   MR_all = R1 且 R2 且 R3。这里直接从 SMILES 算（mr_labels），与 free_gen 生成时打的标签一致（有测试）。
 
 用法：mr-gen rank2 out.csv [out2.csv ...] --outdir dir [--name 名字] [--pool-file pools.csv --pool 组名]
@@ -36,11 +37,16 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem
 
+from ..common import acceptor_atoms
+
 KNOWN = {
     "DABNA-1": "c1ccc(cc1)N1c2ccccc2B2c3ccccc3N(c3ccccc3)c3cccc1c23",
     "DOBNA": "c1ccc2c(c1)Oc1cccc3c1B2c1ccccc1O3",
     "OBN": "c1ccc(cc1)N1c2ccccc2B2c3ccccc3Oc3cccc1c23",
 }
+# 羰基受体的文献分子（DiKTa，也叫 QAO）：单独放，老测试要求 KNOWN 里的都是 B 嵌入型
+KNOWN_CO = {"DiKTa": "O=C1c2ccccc2N2c3ccccc3C(=O)c3cccc1c32"}
+ALL_KNOWN = {**KNOWN, **KNOWN_CO}
 NEW_TERMS = ["fwhm", "dEST", "d_HL", "OH_aff"]
 OLD_TERMS = ["lam", "dEST", "olap_HL"]
 LAB = ["R1_alt", "R2_para", "R3", "MR_all"]
@@ -51,12 +57,14 @@ def canon(smi):
     return Chem.MolToSmiles(m) if m else smi
 
 
-KNOWN_CANON = {canon(s): k for k, s in KNOWN.items()}
+KNOWN_CANON = {canon(s): k for k, s in ALL_KNOWN.items()}
 
 
 def _skeleton(mol, b):
+    """b：一个受体原子下标，或一组。返回含受体的稠环体系（共用键的环连成一片）。"""
+    bset = {b} if isinstance(b, int) else set(b)
     rings = [set(r) for r in mol.GetRingInfo().AtomRings()]
-    todo = [r for r in rings if b in r]; seen = []; sk = set()
+    todo = [r for r in rings if r & bset]; seen = []; sk = set()
     while todo:
         r = todo.pop()
         if r in seen:
@@ -67,33 +75,45 @@ def _skeleton(mol, b):
 
 
 def mr_labels(smi):
-    """从 SMILES 算 MR 标签。只处理一个 B 的分子；B 不在环里时全记 0。"""
+    """从 SMILES 算 MR 标签。受体：一个 B；没有 B 时是环上的羰基碳（1 个或多个，DiKTa 型）。
+    有两个以上 B、或找不到受体时全记 0。规则见文件头，和 free_gen.labels_multi 一致：
+      R1_alt  受体–给体最短路都是奇数，给体–给体、受体–受体都是偶数
+      R2_para 凡是含杂原子的六元环，都恰好是一个受体 + 一个对位给体
+      R3      有一个原子（受体或给体）同时在两个以上的 1,4-受体/给体环里（B 型 = B 有两个对位给体，
+              DiKTa 型 = N 有两个对位羰基）
+    B_embedded：B 的三个键都在环里（羰基受体记 0）。"""
     mol = Chem.MolFromSmiles(smi)
-    bs = [a.GetIdx() for a in mol.GetAtoms() if a.GetSymbol() == "B"]
     out = dict(R1_alt=0, n_para=0, R2_para=0, R3=0, MR_all=0, B_embedded=0)
-    if len(bs) != 1:
+    acc = acceptor_atoms(mol)
+    bs = [a.GetIdx() for a in mol.GetAtoms() if a.GetSymbol() == "B"]
+    if not acc or len(bs) > 1:
         return out
-    b = bs[0]
-    batom = mol.GetAtomWithIdx(b)
-    out["B_embedded"] = int(all(mol.GetBondBetweenAtoms(b, n.GetIdx()).IsInRing() for n in batom.GetNeighbors()))
-    sk = _skeleton(mol, b)
+    if bs:
+        batom = mol.GetAtomWithIdx(bs[0])
+        out["B_embedded"] = int(all(mol.GetBondBetweenAtoms(bs[0], n.GetIdx()).IsInRing() for n in batom.GetNeighbors()))
+    sk = _skeleton(mol, acc)
     if not sk:
         return out
     xs = [i for i in sk if mol.GetAtomWithIdx(i).GetSymbol() in ("N", "O", "S", "Se")]
     D = Chem.GetDistanceMatrix(mol)
-    r1 = all(int(D[b, x]) % 2 == 1 for x in xs) and all(int(D[x, y]) % 2 == 0 for x, y in itertools.combinations(xs, 2))
+    r1 = all(int(D[a, x]) % 2 == 1 for a in acc for x in xs) \
+        and all(int(D[x, y]) % 2 == 0 for x, y in itertools.combinations(xs, 2)) \
+        and all(int(D[x, y]) % 2 == 0 for x, y in itertools.combinations(acc, 2))
     hexes = [list(r) for r in mol.GetRingInfo().AtomRings() if len(r) == 6 and set(r) <= sk]
-    het = set(xs) | {b}
+    het = set(xs) | set(acc)
 
     def para(u, w):
         return any(u in r and w in r and abs(r.index(u) - r.index(w)) == 3 for r in hexes)
-    npara = sum(para(b, x) for x in xs)
+    pairs = [(a, x) for a in acc for x in xs if para(a, x)]
     r2 = True
     for r in hexes:
         h = [v for v in r if v in het]
-        if h and not (len(h) == 2 and b in h and abs(r.index(h[0]) - r.index(h[1])) == 3):
+        if h and not (len(h) == 2 and sum(v in acc for v in h) == 1 and abs(r.index(h[0]) - r.index(h[1])) == 3):
             r2 = False
-    out.update(R1_alt=int(r1), n_para=npara, R2_para=int(r2), R3=int(npara >= 2))
+    cnt = {}
+    for a, x in pairs:
+        cnt[a] = cnt.get(a, 0) + 1; cnt[x] = cnt.get(x, 0) + 1
+    out.update(R1_alt=int(r1), n_para=len(pairs), R2_para=int(r2), R3=int(max(cnt.values(), default=0) >= 2))
     out["MR_all"] = int(out["R1_alt"] and out["R2_para"] and out["R3"])
     return out
 
@@ -157,7 +177,7 @@ def stats(d, tops=(50, 100, "5%")):
             r[f"R3_top{t}"] = round(h.R3.mean(), 3)
             r[f"CT_top{t}"] = round((h.d_HL > 2.5).mean(), 3)
             r[f"Bemb_top{t}"] = round(h.B_embedded.mean(), 3)
-        for k in KNOWN:
+        for k in ALL_KNOWN:
             idx = o.index[o.known == k]
             r[k] = int(idx[0]) + 1 if len(idx) else None
         rows.append(r)

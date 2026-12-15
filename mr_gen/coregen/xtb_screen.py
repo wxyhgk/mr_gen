@@ -6,7 +6,8 @@ xtb 初筛：对每个母核 SMILES 做
   3) sTDA-xTB（xtb4stda + stda）在 S0 几何上算单重态/三重态激发
   4) 可选 --hess：S0 几何上的 GFN2 Hessian → Huang–Rhys 因子 → 发射半峰宽估计（vibronic.py），
      外加硼原子的溶剂可及面积 B_sasa（Å²，只做参考）
-  5) 可选 --boh：硼的氢氧根亲和能 OH_aff（kcal/mol，GFN2 + ALPB 水），越大越容易被水/亲核试剂进攻。
+  5) 可选 --boh：受体的氢氧根亲和能 OH_aff（kcal/mol，GFN2 + ALPB 水），越大越容易被水/亲核试剂进攻。
+     受体是 B；分子里没有 B 时是环上的羰基碳（OH⁻ 加到 C=O 碳上，同样是亲核加成到受体的空 π* 上）。
      ΔE = E(分子–OH⁻ 加合物) − E(分子) − E(OH⁻)，OH_aff = −ΔE；OH⁻ 放在 B 平面上没那么挤的一面。
      它同时包含电子效应（给体推电子给 B）和空间/刚性效应（平面嵌入的 B 要锥化很费劲，均三甲苯基挡路）。
      例：BMes3 18、DABNA-1 20、DOBNA 32、BPh3 38（越小越稳）。
@@ -25,7 +26,7 @@ import numpy as np
 from rdkit import Chem
 from rdkit import RDLogger
 
-from ..common import HARTREE as HART, embed_uff, total_energy, xtb_env
+from ..common import HARTREE as HART, acceptor_atoms, embed_uff, total_energy, xtb_env
 from . import vibronic
 RDLogger.DisableLog("rdApp.*")
 
@@ -93,10 +94,10 @@ def parse_stda(path, n=3):
     return []
 
 def skeleton_atoms(mol):
-    """含 B 的稠环体系（并环原子 = 共用键的环连成一片）+ 环上杂原子"""
+    """含受体（B，或没有 B 时的环上羰基碳）的稠环体系（并环原子 = 共用键的环连成一片）+ 环上杂原子"""
     ri = mol.GetRingInfo()
     rings = [set(r) for r in ri.AtomRings()]
-    bidx = [a.GetIdx() for a in mol.GetAtoms() if a.GetSymbol() == "B"]
+    bidx = acceptor_atoms(mol)
     sys_ = set()
     todo = [r for r in rings if any(b in r for b in bidx)]
     seen = []
@@ -108,6 +109,21 @@ def skeleton_atoms(mol):
             if r2 not in seen and len(r & r2) >= 2:
                 todo.append(r2)
     return sorted(sys_)
+
+def ring_plane_rms(mol, X, skel, size=6):
+    """骨架里每个 size 元环各自偏离自己最佳平面的均方根（Å），取最大。
+    七元环本身不平，整个骨架的 plane_rms 会被它拉大；但旁边的苯环如果被扭歪，这里会看出来。"""
+    sk = set(skel); vals = []
+    for r in mol.GetRingInfo().AtomRings():
+        if len(r) == size and set(r) <= sk:
+            vals.append(plane_rms(X[list(r)])[0])
+    return max(vals) if vals else 0.0
+
+
+def n_hept(mol, skel):
+    sk = set(skel)
+    return sum(1 for r in mol.GetRingInfo().AtomRings() if len(r) == 7 and set(r) <= sk)
+
 
 def plane_rms(X):
     c = X - X.mean(0)
@@ -194,9 +210,10 @@ def _wxyz(path, sym, X):
     open(path, "w").write(f"{len(sym)}\n\n" + "".join(f"{s} {x:.6f} {y:.6f} {z:.6f}\n" for s, (x, y, z) in zip(sym, X)))
 
 def oh_affinity(d, mol, X0, wd):
-    """硼的氢氧根亲和能（kcal/mol，正值越大越容易被进攻）。见文件头第 5 条。"""
+    """受体的氢氧根亲和能（kcal/mol，正值越大越容易被进攻）。见文件头第 5 条。
+    受体 = B；没有 B 时是环上的羰基碳（OH⁻ 加到 C=O 的碳上成四面体醇盐，同一种亲核加成）。"""
     sym = [a.GetSymbol() for a in mol.GetAtoms()]
-    bs = [a.GetIdx() for a in mol.GetAtoms() if a.GetSymbol() == "B"]
+    bs = acceptor_atoms(mol)
     od = os.path.join(d, "boh"); os.makedirs(od, exist_ok=True)
     _wxyz(os.path.join(od, "m.xyz"), sym, X0)
     run(["xtb", "m.xyz", "--opt", "--gfn", "2", "--alpb", "water"], od, "m.out")
@@ -262,9 +279,15 @@ def one(args):
         res["core_L"] = round(float(wL[skel].sum()), 3)
         # 硼、给体原子上的分量
         res["wL_B"] = round(float(sum(wL[a.GetIdx()] for a in mol.GetAtoms() if a.GetSymbol() == "B")), 3)
+        acc = acceptor_atoms(mol)
+        acc_o = [n.GetIdx() for i in acc for n in mol.GetAtomWithIdx(i).GetNeighbors()
+                 if n.GetSymbol() == "O" and not n.IsInRing()]
+        res["wL_A"] = round(float(sum(wL[i] for i in acc + acc_o)), 3)      # LUMO 在受体（B 或 C=O）上的分量
         res["wH_X"] = round(float(sum(wH[a.GetIdx()] for a in mol.GetAtoms()
                                     if a.GetSymbol() in "NOS" and a.GetIdx() in skel)), 3)
         rms, _ = plane_rms(X[skel]); res["plane_rms"] = round(rms, 3)
+        res["plane_rms_hex"] = round(ring_plane_rms(mol, X, skel), 3)
+        res["n_hept"] = n_hept(mol, skel)
         res["B_pyr"] = round(b_pyr(mol, X), 2)
         res["n_skel"] = len(skel)
         res["B_sasa"] = round(b_sasa(mol, X), 2)
@@ -325,7 +348,8 @@ def one(args):
 COLS = ["id", "smiles", "status", "HOMO", "LUMO", "gap", "olap_HL", "d_HL", "core_H", "core_L", "wL_B", "wH_X",
         "plane_rms", "B_pyr", "n_skel", "T1_ad", "lam_T1", "lam_S0", "lam", "rmsd_T1",
         "S1", "f1", "S1_amp", "T1", "T2", "dEST", "dS1T2",
-        "B_sasa", "vib_status", "lam_vg", "lam_low", "lam_high", "S_high", "sigma_low", "fwhm", "n_drop", "OH_aff"]
+        "B_sasa", "vib_status", "lam_vg", "lam_low", "lam_high", "S_high", "sigma_low", "fwhm", "n_drop", "OH_aff",
+        "wL_A", "plane_rms_hex", "n_hept"]
 
 def main(argv=None):
     ap = argparse.ArgumentParser()

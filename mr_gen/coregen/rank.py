@@ -11,7 +11,7 @@
   d_HL <= 2.5 Å       HOMO/LUMO 质心距离：MR 是"短程"电荷转移（Pershin 2019 Nat. Commun.），
                       已知母核 0.7–2.1 Å；更大说明 HOMO、LUMO 各占一半分子，成了长程 D–A 型
   plane_rms <= 0.8 Å  骨架偏离平面的均方根：扭曲会展宽光谱、降低稳定性（Sci. Adv. 2023 eadh1434），
-                      已知母核最大 0.57 Å（ν-DABNA）
+                      已知母核最大 0.57 Å（ν-DABNA）。含七元环的分子改看每个六元环自己的平整度（见 plane_ok）
 
 打分（越小越好）：三个量在整个池子里的百分位取平均
   lam      S0↔T1 的总重组能（meV）  → 越小，振动展宽越小，峰越窄
@@ -30,11 +30,27 @@ import pandas as pd
 SHIFT = 0.52
 
 
+PLANE_RMS_MAX = 0.8      # 整个骨架偏离平面（Å），只含五、六元环的分子用
+HEX_RMS_MAX = 0.12       # 含七元环的分子改用这个：骨架里每个六元环各自偏离自己平面的最大值（Å）。
+                         # 七元环本身必然不平（船式/鞍形），整体 plane_rms 对它没意义；要看的是旁边的苯环有没有被拧歪。
+                         # 0.12 取自不含七元环、plane_rms ≤ 0.8 的分子里 plane_rms_hex 的上限（docs/coregen_runs.md 规则三轮）。
+
+
+def plane_ok(d):
+    """平面门槛：没有七元环 → plane_rms ≤ 0.8；有七元环 → plane_rms_hex ≤ HEX_RMS_MAX。
+    老结果没有 n_hept / plane_rms_hex 两列时，和以前一样只看 plane_rms。"""
+    ok = d.plane_rms <= PLANE_RMS_MAX
+    if "n_hept" in d and "plane_rms_hex" in d:
+        h = d.n_hept.fillna(0) > 0
+        ok = ok.where(~h, d.plane_rms_hex <= HEX_RMS_MAX)
+    return ok
+
+
 def gate(d, full=True):
-    """门槛（见上）。full=False 时不看 d_HL 和 plane_rms（第一轮挑人时用过）。"""
+    """门槛（见上）。full=False 时不看 d_HL 和平面（第一轮挑人时用过）。"""
     g = (d.f1 >= 0.1) & (d.S1_amp.abs() >= 0.8) & (d.core_H >= 0.9) & (d.core_L >= 0.9) & (d.B_pyr < 5)
     if full:
-        g = g & (d.d_HL <= 2.5) & (d.plane_rms <= 0.8)
+        g = g & (d.d_HL <= 2.5) & plane_ok(d)
     return g
 
 

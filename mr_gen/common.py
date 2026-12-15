@@ -143,3 +143,20 @@ def total_energy(path):
         if "TOTAL ENERGY" in line:
             e = float(line.split()[3])
     return e
+
+
+def acceptor_atoms(mol):
+    """受体原子下标：有 B 就是全部 B；没有 B 时是环里的羰基碳（环上的 C，以双键连一个环外 O）。
+    B 和羰基同时出现时只算 B（生成器不混用两种受体）。"""
+    bs = [a.GetIdx() for a in mol.GetAtoms() if a.GetSymbol() == "B"]
+    if bs:
+        return bs
+    out = []
+    for a in mol.GetAtoms():
+        if a.GetSymbol() != "C" or not a.IsInRing():
+            continue
+        for b in a.GetBonds():
+            o = b.GetOtherAtom(a)
+            if o.GetSymbol() == "O" and b.GetBondType() == Chem.BondType.DOUBLE and not o.IsInRing():
+                out.append(a.GetIdx()); break
+    return out
