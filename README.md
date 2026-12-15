@@ -158,6 +158,18 @@ mr-gen draw out/top.csv top.png
 | 可选 --cz | N-苯基闭环成咔唑 | Xu 2020 Adv. Opt. Mater.；Wang…Duan 2023 Sci. Adv. eadh1434 |
 | P1（coregen5） | 每个五元环恰好 1 个给体（休克尔 6π），五元环里不放 B | 硼杂环戊二烯反芳香 |
 
+### 5. 新打分（rank2）：只用物理量
+
+```bash
+mr-gen free-gen --all --r1-only --out r1.csv                     # 可选：生成时只加 B/给体交替
+mr-gen xtb-screen in.csv out.csv --hess --boh --nproc 4         # 加算半峰宽和硼的 OH⁻ 亲和能
+mr-gen rank2 out.csv --outdir out                               # 新旧分数一起排，给出前 50 的 MR 比例
+```
+
+新分数 = 发射半峰宽估计（Huang–Rhys）、ΔEST、HOMO/LUMO 质心距离、硼的 OH⁻ 亲和能，四项百分位等权，
+不写任何 B/N 结构规则。完全放开生成（不加 B/N 规则）时，前 50 名 MR 从旧分数的 10% 升到 32%，
+长程 D–A 从 82% 降到 16%。细节见 docs/coregen_runs.md 最后一节。
+
 xtb 门槛、打分、颜色校正、键能的依据，以及 run1 / run_p5 / run_p9 和消融实验的结果，都在
 [`docs/coregen_runs.md`](docs/coregen_runs.md)（原来的 coregen/README.md）。
 

@@ -185,3 +185,52 @@ mr-gen rank run1/stage2_out.csv run_p5/stage2_out.csv --known validation/known_o
 - 图：top_noS12.png（不含 S/Se 总榜前 12），top_p9_noS12.png（9 环里前 12；图上的 # 是不含 S 榜的名次）。
 - 复现：mr-gen xtb-screen prod_r9_noS.csv stage1_out.csv --no-t1；mr-gen stage2-pick s1_out.csv prod_r9_noS.csv stage2_in.csv --n 250 --cz-top 40 --full-gate；
   mr-gen xtb-screen stage2_in.csv stage2_out.csv --keep-xyz xyz；mr-gen rank run1/stage2_out.csv run_p5/stage2_out.csv run_p9/stage2_out.csv --known validation/known_out.csv --outdir run_p9/combined
+
+## 新打分 rank2：只用物理量，能不能把 MR 排到前面（2026-12-15）
+
+结果目录（不在仓库里）：频道文件夹 `mr_gen_runs/score2/`（`results/summary.txt`、`compare_all.csv`、`ranked_*.csv`、`top12_*.png`）。
+
+**新打分**（`mr-gen rank2`，四项百分位等权，项目和权重在跑之前定好，没拿 MR 标签调）：
+- `fwhm` 发射半峰宽估计：S0 Hessian + S0 几何上 T1/S0 梯度差（垂直梯度）→ Huang–Rhys 因子 S_k；
+  高频模（≥200 cm⁻¹）给泊松振动进程，低频模按室温经典处理 σ_low² ≈ 2kT·λ_low，再加 10 meV 本底高斯，量主峰半高全宽。
+  数值例：DABNA-1 λ_low = 7.6 meV → σ_low = √(2×25.85×7.6) ≈ 19.8 meV；√(19.8²+10²) ≈ 22.2 → 2.355×22.2 ≈ 52 meV（程序 53 meV，多出的是高频肩峰）。
+  长程 D–A 型（三苯胺苯基接在氧杂硼蒽的 B 上）：λ_low = 42.9 meV → σ_low ≈ 47 meV → 约 113 meV，加肩峰 134 meV。
+  只做相对比较：绝对值偏小（DABNA-1 实验约 0.16 eV）。
+- `dEST` sTDA-xTB 的 S1−T1。
+- `d_HL` HOMO/LUMO 质心距离（连续惩罚，不设门槛）。
+- `OH_aff` 硼的 OH⁻ 亲和能（GFN2 + ALPB 水，kcal/mol）：BMes3 18、DABNA-1 20、DOBNA 32、BPh3 38。
+  B_sasa（硼露出多少）试过不合适：平面嵌入的 B 露得比 B-苯基还多，但很难锥化，亲和反而小。
+- 去掉旧分数里的 olap_HL（和 dEST 一样奖励长程 CT）。
+
+**样本**：free-gen 全集 18,777（4–7 环、0–2 五元环、1 B、1–3 N/O/S）。
+三组：free = 随机 600 + 3 个已知；r1 = 生成时要求 B/给体交替（`free-gen --r1-only`）456；
+core = 原 coregen + coregen5 规则 394（正好等于全集里 MR_all 的 394 个）。去重 1,230，xtb 全部算完（1 个出错）。
+排序池（f1 ≥ 0.1）：free 523、r1 432、core 393。
+
+**完全放开组（free，不加任何 B/N 规则，MR 基线 3.3%，池里 MR 共 17 个）**：
+
+| 排法 | 前 50 MR | 前 50 长程 CT (d_HL>2.5 Å) | 前 5%（26 个）MR | DABNA-1 / DOBNA / OBN 名次 |
+|---|---|---|---|---|
+| 旧分数 lam+dEST+olap | 10% | 82% | 12% | 50 / 59 / 122 |
+| 只按 lam | 22% | 20% | 27% | 7 / 4 / 17 |
+| 新分数 | **32%** | **16%** | **58%** | 9 / 8 / 13 |
+| 新分数去掉 OH_aff | 26% | 14% | 35% | 39 / 8 / 52 |
+| 新分数去掉 d_HL | 28% | 66% | 42% | 13 / 19 / 24 |
+
+旧分数这次复现了消融结论（原来 1,273 个池子前 50：MR 12%、长程 CT 88%）。
+新分数前 50 里装下了池里 17 个 MR 中的 16 个（Fisher 单侧 p ≈ 7×10⁻¹⁷）。
+前 50 里非 MR 的 34 个中，一部分是 DABNA/OBN 骨架再并一个咔唑或苯并呋喃，五元环上的给体让 R1 奇偶判定不成立，
+化学上仍是 MR 型（如 F16614、F12437），所以 32% 是保守数。
+
+**r1 组（生成时加 B/N 交替，MR 基线 8.6%）**：旧分数前 50 MR 38%、CT 46%；新分数 54%、CT 10%，前 5% 77%；已知 10 / 9 / 16。
+**core 组（原规则，全是 MR）**：新分数前 50 长程 CT 0%（旧 16%）；已知 47 / 72 / 102（旧 134 / 155 / 214，共 393）。
+
+复现：
+```bash
+mr-gen free-gen --all --out free_all.csv
+mr-gen coregen --rings 4-7 --nb 1 --nx 1-3 --donors N,O,S --out core_hex.csv
+mr-gen coregen5 --rings 4-7 --pent 1-2 --nb 1 --nx 1-3 --donors N,O,S --out core_p5.csv
+# 抽样写 all_in.csv（id,smiles）和 pools.csv（id,pool）后：
+mr-gen xtb-screen all_in.csv all_out.csv --hess --boh --nproc 4       # 4 核约 4.5 小时
+python3 scripts/score2/compare_pools.py all_out.csv pools.csv --outdir results
+```
