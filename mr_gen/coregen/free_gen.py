@@ -26,6 +26,7 @@
 用法：mr-gen free-gen --all --out free_all.csv          # 穷举全集（本轮实际用的）
       mr-gen free-gen --n 1200 --seed 1 --out free.csv     # 分层抽样（备用）
       mr-gen free-gen --count --rings 5 --pent 0     # 只数某一层有多少合法分子
+      mr-gen free-gen --all --r1-only --out r1.csv   # 只留 B/给体交替（R1）的，其它照样放开
 （原来放在 coregen/ablation/ 里；coregen5 要用这里的缩环函数，所以搬进包里。）
 """
 import argparse, csv, itertools, random, sys
@@ -168,6 +169,7 @@ def main(argv=None):
     ap.add_argument("--nmax", type=int, default=7); ap.add_argument("--max-heavy", type=int, default=60)
     ap.add_argument("--out", default="free.csv")
     ap.add_argument("--count", action="store_true"); ap.add_argument("--all", action="store_true", help="穷举全部合法分子"); ap.add_argument("--rings", type=int); ap.add_argument("--pent", type=int)
+    ap.add_argument("--r1-only", action="store_true", help="生成时就要求 R1（B 与给体隔位交替），R2/R3 仍不管")
     a = ap.parse_args(argv)
     rng = random.Random(a.seed)
     S = load_shapes(a.nmax)
@@ -204,6 +206,7 @@ def main(argv=None):
                                 smi = Chem.MolToSmiles(mol)
                                 if smi in rows: continue
                                 r1, npara, r2, r3 = labels(G, hx, V[b], [V[x] for x in xs])
+                                if a.r1_only and not r1: continue
                                 kind = "B1" + "".join(f"{e}{els.count(e)}" for e in "NOS" if els.count(e))
                                 rows[smi] = dict(smiles=smi, kind=kind, rings=n, pent=p, nX=k,
                                                  R1_alt=r1, n_para=npara, R2_para=r2, R3=r3,
@@ -240,6 +243,7 @@ def main(argv=None):
         smi = Chem.MolToSmiles(mol)
         if smi in seen: continue
         r1, npara, r2, r3 = labels(G, hx, V[b], [V[x] for x in xs])
+        if a.r1_only and not r1: continue
         kind = "B1" + "".join(f"{e}{els.count(e)}" for e in "NOS" if els.count(e))
         seen[smi] = dict(id=f"F{len(seen):05d}", smiles=smi, kind=kind, rings=n, pent=p, nX=k,
                          R1_alt=r1, n_para=npara, R2_para=r2, R3=r3, MR_all=int(r1 and r2 and r3),

@@ -85,6 +85,7 @@ mr-gen <命令> --help        # 看某个命令的参数（参数和原来的脚
 | `xtb-screen` | coregen/xtb_screen.py | xtb 初筛：S0/T1 优化、重组能、sTDA 激发态 |
 | `stage2-pick` | coregen/stage2_pick.py（和 run_p9/pick2.py） | 第一轮结果挑进第二轮，加咔唑闭环变体 |
 | `rank` | coregen/rank.py | 门槛 + 百分位打分排序 |
+| `rank2` | （新）coregen/rank2.py | 只用物理量的新打分：半峰宽、ΔEST、CT 距离、硼的 OH⁻ 亲和能，并和旧分数比 |
 | `bde` | coregen/bde.py | 环外杂原子键的键能 |
 | `draw` | coregen/draw.py | 画排序结果的结构图 |
 

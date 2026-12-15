@@ -30,3 +30,11 @@ def test_parsers(tmp_path):
 def test_xtb_screen_dobna(tmp_path):
     r = xtb_screen.one(("DOBNA", "c1ccc2c(c1)Oc1cccc3c1B2c1ccccc1O3", str(tmp_path), "", False))
     assert r["status"] == "ok" and r["f1"] > 0.1
+
+
+@pytest.mark.skipif(not (shutil.which("xtb") and shutil.which("stda") and shutil.which("xtb4stda")),
+                    reason="没装 xtb / sTDA（scripts/install_tools.sh）")
+def test_xtb_screen_hess_boh_dobna(tmp_path):
+    r = xtb_screen.one(("DOBNA", "c1ccc2c(c1)Oc1cccc3c1B2c1ccccc1O3", str(tmp_path), "", True, True, True))
+    assert r["status"] == "ok" and r["vib_status"] == "ok"
+    assert 20 < r["fwhm"] < 80 and 25 < r["OH_aff"] < 40      # 本机 GFN2：fwhm ≈ 40 meV，OH_aff ≈ 32 kcal/mol

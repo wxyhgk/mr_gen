@@ -4,13 +4,19 @@ xtb 初筛：对每个母核 SMILES 做
   1) RDKit 生成 3D → GFN2-xTB 基态 S0 优化（--molden 拿轨道）
   2) GFN2-xTB 三重态 T1 优化（--uhf 2），外加两个单点 → 重组能
   3) sTDA-xTB（xtb4stda + stda）在 S0 几何上算单重态/三重态激发
+  4) 可选 --hess：S0 几何上的 GFN2 Hessian → Huang–Rhys 因子 → 发射半峰宽估计（vibronic.py），
+     外加硼原子的溶剂可及面积 B_sasa（Å²，只做参考）
+  5) 可选 --boh：硼的氢氧根亲和能 OH_aff（kcal/mol，GFN2 + ALPB 水），越大越容易被水/亲核试剂进攻。
+     ΔE = E(分子–OH⁻ 加合物) − E(分子) − E(OH⁻)，OH_aff = −ΔE；OH⁻ 放在 B 平面上没那么挤的一面。
+     它同时包含电子效应（给体推电子给 B）和空间/刚性效应（平面嵌入的 B 要锥化很费劲，均三甲苯基挡路）。
+     例：BMes3 18、DABNA-1 20、DOBNA 32、BPh3 38（越小越稳）。
 输出每个分子一行 CSV。
 
 需要环境变量（scripts/install_tools.sh 会写好 env.sh）：
   PATH 里有 xtb、xtb4stda、stda；XTB4STDAHOME 指向放 .param_stda1.xtb/.param_stda2.xtb 的目录
 
 用法：
-  mr-gen xtb-screen in.csv out.csv --workdir /tmp/xtbrun --nproc 4 [--keep-xyz dir]
+  mr-gen xtb-screen in.csv out.csv --workdir /tmp/xtbrun --nproc 4 [--keep-xyz dir] [--hess]
 in.csv 至少有 id, smiles 两列。
 """
 import argparse, csv, math, os, re, shutil, subprocess, sys
@@ -20,6 +26,7 @@ from rdkit import Chem
 from rdkit import RDLogger
 
 from ..common import HARTREE as HART, embed_uff, total_energy, xtb_env
+from . import vibronic
 RDLogger.DisableLog("rdApp.*")
 
 def run(cmd, cwd, log, timeout=900):
@@ -122,8 +129,108 @@ def b_pyr(mol, X):
         out = max(out, 360 - tot)
     return out
 
+# 范德华半径（Bondi），算 SASA 用
+VDW = {"H": 1.10, "B": 1.92, "C": 1.70, "N": 1.55, "O": 1.52, "F": 1.47, "Si": 2.10, "P": 1.80,
+       "S": 1.80, "Cl": 1.75, "Se": 1.90, "Br": 1.85}
+
+def atom_sasa(X, radii, i, probe=1.4, npts=2000):
+    """第 i 个原子的溶剂可及面积（Å²）：在它扩大了探针半径的球面上均匀撒点（斐波那契球），
+    数没被其它原子（同样扩大）的球挡住的点占多少。"""
+    X = np.asarray(X, float); R = np.asarray(radii, float) + probe
+    k = np.arange(npts) + 0.5
+    phi = np.arccos(1 - 2 * k / npts); th = math.pi * (1 + 5 ** 0.5) * k
+    P = X[i] + R[i] * np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], 1)
+    others = [j for j in range(len(X)) if j != i and np.linalg.norm(X[j] - X[i]) < R[i] + R[j]]
+    free = np.ones(npts, bool)
+    for j in others:
+        free &= ((P - X[j]) ** 2).sum(1) > R[j] ** 2
+    return float(4 * math.pi * R[i] ** 2 * free.mean())
+
+def b_sasa(mol, X, probe=1.4):
+    """硼原子的溶剂可及面积（Å²，探针 1.4 Å，Bondi 半径），多个 B 取最大。"""
+    radii = [VDW.get(a.GetSymbol(), 2.0) for a in mol.GetAtoms()]
+    vals = [atom_sasa(X, radii, a.GetIdx(), probe) for a in mol.GetAtoms() if a.GetSymbol() == "B"]
+    return max(vals) if vals else float("nan")
+
+def vib_block(d, mol, X0, res, T=300.0):
+    """S0 几何上：Hessian + S0/T1 两个梯度 → 垂直梯度 Huang–Rhys → 发射半峰宽估计。结果写进 res。"""
+    sub = {}
+    for name, extra in [("hess", ["--hess"]), ("g0", ["--grad"]), ("g1", ["--grad", "--uhf", "2"])]:
+        hd = os.path.join(d, name); os.makedirs(hd, exist_ok=True)
+        shutil.copy(os.path.join(d, "s0.xyz"), os.path.join(hd, "s0.xyz"))
+        run(["xtb", "s0.xyz", "--gfn", "2"] + extra, hd, name + ".out", timeout=3600)
+        sub[name] = hd
+    hp = os.path.join(sub["hess"], "hessian")
+    if not os.path.exists(hp):
+        res["vib_status"] = "hess_fail"; return
+    H = vibronic.read_hessian(hp)
+    g0 = vibronic.read_gradient(os.path.join(sub["g0"], "gradient"))
+    g1 = vibronic.read_gradient(os.path.join(sub["g1"], "gradient"))
+    sym = [a.GetSymbol() for a in mol.GetAtoms()]
+    nu, S, lam = vibronic.huang_rhys_vg(H, X0, g1, g0, sym)
+    sp = vibronic.spectrum_fwhm(nu, S, T=T)
+    res["lam_vg"] = round(float(lam.sum()), 1)
+    res["lam_low"] = round(sp["lam_low"], 1)
+    res["lam_high"] = round(sp["lam_high"], 1)
+    res["S_high"] = round(sp["S_high"], 3)
+    res["sigma_low"] = round(sp["sigma_low"], 1)
+    res["fwhm"] = round(sp["fwhm"], 1)
+    res["n_drop"] = int(len(H) - 6 - len(nu))   # 丢掉的软模/小虚频个数
+    res["vib_status"] = "ok"
+
+_OH_E = {}
+
+def oh_energy(wd):
+    """OH⁻ 在 ALPB 水里的能量（Hartree），每个进程算一次。"""
+    if "e" not in _OH_E:
+        d = os.path.join(wd, f"_oh_{os.getpid()}"); os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, "oh.xyz"), "w").write("2\n\nO 0 0 0\nH 0 0 0.97\n")
+        run(["xtb", "oh.xyz", "--opt", "--gfn", "2", "--alpb", "water", "--chrg", "-1"], d, "oh.out")
+        _OH_E["e"] = total_energy(os.path.join(d, "oh.out"))
+        shutil.rmtree(d, ignore_errors=True)
+    return _OH_E["e"]
+
+def _wxyz(path, sym, X):
+    open(path, "w").write(f"{len(sym)}\n\n" + "".join(f"{s} {x:.6f} {y:.6f} {z:.6f}\n" for s, (x, y, z) in zip(sym, X)))
+
+def oh_affinity(d, mol, X0, wd):
+    """硼的氢氧根亲和能（kcal/mol，正值越大越容易被进攻）。见文件头第 5 条。"""
+    sym = [a.GetSymbol() for a in mol.GetAtoms()]
+    bs = [a.GetIdx() for a in mol.GetAtoms() if a.GetSymbol() == "B"]
+    od = os.path.join(d, "boh"); os.makedirs(od, exist_ok=True)
+    _wxyz(os.path.join(od, "m.xyz"), sym, X0)
+    run(["xtb", "m.xyz", "--opt", "--gfn", "2", "--alpb", "water"], od, "m.out")
+    e0 = total_energy(os.path.join(od, "m.out"))
+    Xw = read_xyz(os.path.join(od, "xtbopt.xyz"))
+    best = None
+    for b in bs:
+        nb = [n.GetIdx() for n in mol.GetAtomWithIdx(b).GetNeighbors()]
+        if len(nb) != 3:
+            continue
+        nrm = np.cross(Xw[nb[1]] - Xw[nb[0]], Xw[nb[2]] - Xw[nb[0]]); nrm /= np.linalg.norm(nrm)
+        def crowd(sgn):
+            P = Xw[b] + sgn * 2.5 * nrm
+            return int((np.linalg.norm(Xw - P, axis=1) < 3.0).sum())
+        for sgn in sorted((1, -1), key=crowd)[:1]:
+            fd = os.path.join(od, f"b{b}_{'p' if sgn > 0 else 'm'}"); os.makedirs(fd, exist_ok=True)
+            O = Xw[b] + sgn * 1.55 * nrm; H = O + sgn * 0.97 * nrm
+            _wxyz(os.path.join(fd, "a.xyz"), sym + ["O", "H"], np.vstack([Xw, O, H]))
+            run(["xtb", "a.xyz", "--opt", "--gfn", "2", "--alpb", "water", "--chrg", "-1"], fd, "a.out")
+            try:
+                e = total_energy(os.path.join(fd, "a.out"))
+                Y = read_xyz(os.path.join(fd, "xtbopt.xyz"))
+            except Exception:
+                continue
+            if np.linalg.norm(Y[b] - Y[len(sym)]) > 2.0:      # OH⁻ 没留在 B 上：这一面算不上亲和
+                continue
+            aff = -(e - e0 - oh_energy(wd)) * 627.509
+            best = aff if best is None else max(best, aff)
+    return best
+
 def one(args):
-    rid, smi, wd, keep, do_t1 = args
+    rid, smi, wd, keep, do_t1 = args[:5]
+    do_hess = len(args) > 5 and args[5]
+    do_boh = len(args) > 6 and args[6]
     d = os.path.join(wd, rid)
     shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     res = dict(id=rid, smiles=smi, status="ok")
@@ -160,6 +267,7 @@ def one(args):
         rms, _ = plane_rms(X[skel]); res["plane_rms"] = round(rms, 3)
         res["B_pyr"] = round(b_pyr(mol, X), 2)
         res["n_skel"] = len(skel)
+        res["B_sasa"] = round(b_sasa(mol, X), 2)
         # 2) T1 优化 + 单点
         if not do_t1:
             pass
@@ -179,8 +287,19 @@ def one(args):
               res["lam"] = round(res["lam_T1"] + res["lam_S0"], 1)
               X1 = read_xyz(os.path.join(d, "t1.xyz"))
               res["rmsd_T1"] = round(float(np.sqrt(((X1[heavy] - X[heavy]) ** 2).sum(1).mean())), 3)
+              if do_hess:
+                  try:
+                      vib_block(d, mol, X, res)
+                  except Exception as e:
+                      res["vib_status"] = "error:" + type(e).__name__
           else:
               res["status"] = "t1_fail"
+        if do_boh:
+            try:
+                aff = oh_affinity(d, mol, X, wd)
+                res["OH_aff"] = round(aff, 1) if aff is not None else 0.0
+            except Exception as e:
+                res["OH_aff"] = ""
         # 3) sTDA-xTB
         run(["xtb4stda", "s0.xyz"], d, "x4s.out")
         run(["stda", "-xtb", "-e", "8"], d, "stda_s.out")
@@ -205,7 +324,8 @@ def one(args):
 
 COLS = ["id", "smiles", "status", "HOMO", "LUMO", "gap", "olap_HL", "d_HL", "core_H", "core_L", "wL_B", "wH_X",
         "plane_rms", "B_pyr", "n_skel", "T1_ad", "lam_T1", "lam_S0", "lam", "rmsd_T1",
-        "S1", "f1", "S1_amp", "T1", "T2", "dEST", "dS1T2"]
+        "S1", "f1", "S1_amp", "T1", "T2", "dEST", "dS1T2",
+        "B_sasa", "vib_status", "lam_vg", "lam_low", "lam_high", "S_high", "sigma_low", "fwhm", "n_drop", "OH_aff"]
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
@@ -215,13 +335,15 @@ def main(argv=None):
     ap.add_argument("--keep-xyz", default="")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--no-t1", action="store_true", help="跳过 T1 优化（快一半，用于第一轮）")
+    ap.add_argument("--hess", action="store_true", help="另算 S0 的 Hessian 和 S0/T1 梯度，估发射半峰宽（慢一些）")
+    ap.add_argument("--boh", action="store_true", help="另算硼的氢氧根亲和能 OH_aff（稳定性代理）")
     a = ap.parse_args(argv)
     rows = list(csv.DictReader(open(a.inp)))
     if a.limit: rows = rows[:a.limit]
     done = set()
     if os.path.exists(a.out):
         done = {r["id"] for r in csv.DictReader(open(a.out))}
-    todo = [(r["id"], r["smiles"], a.workdir, a.keep_xyz, not a.no_t1) for r in rows if r["id"] not in done]
+    todo = [(r["id"], r["smiles"], a.workdir, a.keep_xyz, not a.no_t1, a.hess, a.boh) for r in rows if r["id"] not in done]
     os.makedirs(a.workdir, exist_ok=True)
     new = not os.path.exists(a.out)
     with open(a.out, "a", newline="") as f:

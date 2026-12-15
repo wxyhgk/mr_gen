@@ -13,6 +13,7 @@ COMMANDS = {
     "xtb-screen":  ("mr_gen.coregen.xtb_screen",  "xtb 初筛（S0/T1 优化 + sTDA），需要 xtb"),
     "stage2-pick": ("mr_gen.coregen.stage2_pick", "第一轮结果 → 挑进第二轮（加咔唑闭环变体）"),
     "rank":        ("mr_gen.coregen.rank",        "按门槛 + 百分位打分排序"),
+    "rank2":       ("mr_gen.coregen.rank2",       "只用物理量的新打分（半峰宽、ΔEST、CT 距离、B 裸露）并和旧分数比"),
     "bde":         ("mr_gen.coregen.bde",         "环外杂原子键的键能（xtb），需要 xtb"),
     "draw":        ("mr_gen.coregen.draw",        "画排序结果的结构图"),
 }
