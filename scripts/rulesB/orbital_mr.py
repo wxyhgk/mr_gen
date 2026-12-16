@@ -3,7 +3,7 @@
 看 HOMO/LUMO 是不是 MR 型（原子间交替），不靠结构规则。
 
 xtb_screen 没存轨道，这里用同一个 RDKit 构象种子重新做 S0 优化（--molden），几何和原来一样
-（顺便核对 d_HL 和原结果一致）。每个原子 i 上 HOMO、LUMO 的权重 wH_i、wL_i（各自归一化），
+（顺便核对 d_HL 和原结果一致）。新跑的 xtb-screen 已直接输出 A_alt、S_sep，不用再跑这个。每个原子 i 上 HOMO、LUMO 的权重 wH_i、wL_i（各自归一化），
 在母核骨架（含 B 的稠环体系）上取差值 Δ_i = wH_i − wL_i，算两个数：
 
   交替度 A = Σ_键(i,j) −Δ_iΔ_j / Σ_键 |Δ_iΔ_j|      （只算骨架内相邻原子；−1..1）
@@ -20,22 +20,15 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem
 from mr_gen.common import embed_uff
-from mr_gen.coregen.xtb_screen import run, read_xyz, molden_weights, skeleton_atoms
+from mr_gen.coregen.xtb_screen import run, read_xyz, molden_weights, skeleton_atoms, orbital_alternation
 
 
 def metrics(mol, X, wH, wL):
-    skel = set(skeleton_atoms(mol))
-    D = wH - wL
-    num = den = 0.0
-    for b in mol.GetBonds():
-        i, j = b.GetBeginAtomIdx(), b.GetEndAtomIdx()
-        if i in skel and j in skel:
-            p = D[i] * D[j]; num += -p; den += abs(p)
-    A = num / den if den > 0 else 0.0
-    S = 0.5 * np.abs(D).sum()
+    skel = skeleton_atoms(mol)
+    A, S = orbital_alternation(mol, wH, wL, skel)
     cH = (wH[:, None] * X).sum(0); cL = (wL[:, None] * X).sum(0)
-    return dict(A=round(A, 3), S=round(float(S), 3), d_HL_re=round(float(np.linalg.norm(cH - cL)), 3),
-                core_H=round(float(wH[list(skel)].sum()), 3), core_L=round(float(wL[list(skel)].sum()), 3))
+    return dict(A=round(A, 3), S=round(S, 3), d_HL_re=round(float(np.linalg.norm(cH - cL)), 3),
+                core_H=round(float(wH[skel].sum()), 3), core_L=round(float(wL[skel].sum()), 3))
 
 
 def one(args):

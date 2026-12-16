@@ -17,6 +17,10 @@ rank2：只用物理量的新打分（不写任何 B/N 结构规则），和旧�
           亲和越大越不稳。比单纯看硼"露出来多少"（B_sasa，只做参考）更靠谱：平面嵌入的 B 露得不少，
           但要锥化成四配位很费劲，所以亲和反而小（DABNA-1 20、BPh3 38、BMes3 18）。
   去掉了 olap_HL（它和 dEST 一样奖励长程 CT）。
+score3（有 A_alt、S_sep 列时才算）：上面的新分数不变，前面加一道轨道门槛
+  A_alt ≥ 0.7、S_sep ≥ 0.6（xtb_screen.orbital_alternation：HOMO/LUMO 在相邻原子上交替、两个轨道分得开）
+  且 fwhm ≤ 150 meV。过门槛的排前面，门槛内按新分数。这三个数是看对照分子（已知 MR、长程 D–A）定的，
+  不像四项权重那样完全没看 MR：门槛本身就是"轨道长得像 MR"的判据。
 另给一个 Pareto 排名：四项上谁都不被别人全面压过的是第 1 层，依次往下；层内按新分数排。
 
 MR 判定（沿用消融实验，只用来事后统计，不进打分；受体 = B，没有 B 时是环上的羰基碳）：
@@ -48,6 +52,12 @@ KNOWN = {
 KNOWN_CO = {"DiKTa": "O=C1c2ccccc2N2c3ccccc3C(=O)c3cccc1c32"}
 ALL_KNOWN = {**KNOWN, **KNOWN_CO}
 NEW_TERMS = ["fwhm", "dEST", "d_HL", "OH_aff"]
+# 轨道门槛（score3）：HOMO/LUMO 要原子间交替（A_alt），两个轨道要分得开（S_sep），半峰宽设上限。
+# 数值用只保留 B 一轮的对照定：结构 MR 8 个 A 0.77–0.98（1 个 0.01）、S 0.65–0.72，长程 D–A 的 A 中位 −0.43，
+# B–N 普通 π–π* 的 S 中位 0.50；两轮 25 个结构 MR 的 fwhm 24–94 meV，上限 150 留了余量。
+# 注意：score2 free 组 17 个结构 MR 里有 7 个 A < 0.7 或 S < 0.6（轨道铺到并上去的萘/菲上），
+# 而 41 个结构上不算 MR 的过了门槛（多是咔唑并入的 DABNA 型、单臂 B–S/B–N）。两种判定对不上，见 docs。
+A_MIN, S_MIN, FWHM_MAX = 0.7, 0.6, 150.0
 OLD_TERMS = ["lam", "dEST", "olap_HL"]
 LAB = ["R1_alt", "R2_para", "R3", "MR_all"]
 
@@ -150,9 +160,12 @@ def prepare(df):
     d["score_old"] = d[["p_" + c for c in OLD_TERMS]].mean(axis=1)
     d["score_new"] = d[["p_" + c for c in NEW_TERMS]].mean(axis=1)
     d["pareto"] = pareto_layers(d[NEW_TERMS].to_numpy(float))
+    if {"A_alt", "S_sep"} <= set(d.columns):
+        d["orb_gate"] = (d.A_alt >= A_MIN) & (d.S_sep >= S_MIN) & (d.fwhm <= FWHM_MAX)
     return d.reset_index(drop=True)
 
 
+GATED = "新分数 + 轨道门槛（score3）"
 ORDERS = {
     "旧分数（lam+dEST+olap）": lambda d: d.sort_values("score_old"),
     "只按 lam": lambda d: d.sort_values("lam"),
@@ -161,6 +174,8 @@ ORDERS = {
     "新分数去掉 OH_aff": lambda d: d.assign(_s=d[["p_fwhm", "p_dEST", "p_d_HL"]].mean(axis=1)).sort_values("_s"),
     "新分数去掉 d_HL": lambda d: d.assign(_s=d[["p_fwhm", "p_dEST", "p_OH_aff"]].mean(axis=1)).sort_values("_s"),
     "Pareto 层 → 新分数": lambda d: d.sort_values(["pareto", "score_new"]),
+    # 过了轨道门槛的排前面（门槛内按新分数），没过的排在后面；没有 A_alt/S_sep 列时不出这一行
+    GATED: lambda d: d.assign(_g=~d.orb_gate).sort_values(["_g", "score_new"]),
 }
 
 
@@ -168,8 +183,12 @@ def stats(d, tops=(50, 100, "5%")):
     """每种排法：前 N 名里 MR_all、R3 的比例，长程 CT（d_HL > 2.5 Å，只统计用）的比例，B 嵌入比例，已知分子名次。"""
     rows = []
     for name, f in ORDERS.items():
+        if name == GATED and "orb_gate" not in d:
+            continue
         o = f(d).reset_index(drop=True)
         r = dict(order=name)
+        if "orb_gate" in d:
+            r["n_gate"] = int(d.orb_gate.sum())
         for t in tops:
             n = max(1, round(0.05 * len(o))) if t == "5%" else t
             h = o.head(n); t = "5pct" if t == "5%" else t

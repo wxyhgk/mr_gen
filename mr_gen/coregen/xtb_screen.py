@@ -110,6 +110,21 @@ def skeleton_atoms(mol):
                 todo.append(r2)
     return sorted(sys_)
 
+def orbital_alternation(mol, wH, wL, skel=None):
+    """HOMO/LUMO 是不是 MR 型（原子间交替）。Δ_i = wH_i − wL_i（每个原子上的轨道权重差）。
+    交替度 A = Σ_骨架内相邻(i,j) −Δ_iΔ_j / Σ |Δ_iΔ_j|（−1..1）：相邻原子 Δ 一正一负（MR 型）→ 接近 +1，
+      一整块都是 HOMO 多（成块分开的电荷转移）→ 偏负。
+    分离度 S = ½ Σ_i |Δ_i|（0..1）：0 = 两个轨道落在同一批原子上（普通 π–π*），1 = 完全不重叠。"""
+    skel = set(skeleton_atoms(mol) if skel is None else skel)
+    D = np.asarray(wH) - np.asarray(wL)
+    num = den = 0.0
+    for b in mol.GetBonds():
+        i, j = b.GetBeginAtomIdx(), b.GetEndAtomIdx()
+        if i in skel and j in skel:
+            q = D[i] * D[j]; num -= q; den += abs(q)
+    return (num / den if den > 0 else 0.0), 0.5 * float(np.abs(D).sum())
+
+
 def ring_plane_rms(mol, X, skel, size=6):
     """骨架里每个 size 元环各自偏离自己最佳平面的均方根（Å），取最大。
     七元环本身不平，整个骨架的 plane_rms 会被它拉大；但旁边的苯环如果被扭歪，这里会看出来。"""
@@ -288,6 +303,8 @@ def one(args):
         rms, _ = plane_rms(X[skel]); res["plane_rms"] = round(rms, 3)
         res["plane_rms_hex"] = round(ring_plane_rms(mol, X, skel), 3)
         res["n_hept"] = n_hept(mol, skel)
+        A, S = orbital_alternation(mol, wH, wL, skel)
+        res["A_alt"] = round(A, 3); res["S_sep"] = round(S, 3)
         res["B_pyr"] = round(b_pyr(mol, X), 2)
         res["n_skel"] = len(skel)
         res["B_sasa"] = round(b_sasa(mol, X), 2)
@@ -349,7 +366,7 @@ COLS = ["id", "smiles", "status", "HOMO", "LUMO", "gap", "olap_HL", "d_HL", "cor
         "plane_rms", "B_pyr", "n_skel", "T1_ad", "lam_T1", "lam_S0", "lam", "rmsd_T1",
         "S1", "f1", "S1_amp", "T1", "T2", "dEST", "dS1T2",
         "B_sasa", "vib_status", "lam_vg", "lam_low", "lam_high", "S_high", "sigma_low", "fwhm", "n_drop", "OH_aff",
-        "wL_A", "plane_rms_hex", "n_hept"]
+        "wL_A", "plane_rms_hex", "n_hept", "A_alt", "S_sep"]
 
 def main(argv=None):
     ap = argparse.ArgumentParser()

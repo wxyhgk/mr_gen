@@ -320,3 +320,20 @@ python3 scripts/rules3/compare.py xtb_out.csv reuse_out.csv --meta freeB_all.csv
 判据 A ≥ 0.7 且 S ≥ 0.6：结构判定的 8 个 MR 过 7 个，35 个长程 D–A 过 0 个，前 50 里 33 个 B–N 分子过 0 个
 （A 中位 0.22，S 中位 0.50：HOMO、LUMO 铺在同一片 π 体系上）。所以前 50 的 MR 比例还是 12–14%；
 B–N 分子的 fwhm、dEST 和 MR 差不多，score2 分不开它们。七元环 G104538 fwhm 498 meV 仍排 31：四项等权平均没有单项下限。
+
+### score3：新分数 + 轨道门槛
+
+门槛：A_alt ≥ 0.7、S_sep ≥ 0.6（xtb_screen.orbital_alternation，新跑的 xtb-screen 直接输出这两列）且 fwhm ≤ 150 meV；
+过门槛的排前面，门槛内按新分数。数值看只保留 B 一轮的对照定（结构 MR A 0.77–0.98，长程 D–A 中位 −0.43，B–N 普通 π–π* 的 S 中位 0.50；
+所有结构 MR 的 fwhm ≤ 94 meV）。xtb 不用重算，只重做一次 S0 优化拿轨道（`scripts/rulesB/orbital_mr.py`，几何和原结果完全一致）。
+重排用 `scripts/rulesB/compare3.py`，结果在 `mr_gen_runs/rulesB/results/summary_score3.txt`。
+
+| | score2 free 组 score2 | 同池 score3 | 只保留 B score2 | 同池 score3 |
+|---|---|---|---|---|
+| 过门槛 / 其中结构 MR | — | 51 / 10 | — | 13 / 7 |
+| 前 50 MR | 32% | 20% | 14% | 16%（池里只有 8 个 MR，16% 是上限） |
+| 前 50 长程 D–A | 16% | 2% | 8% | 6% |
+| DABNA-1 / DOBNA / OBN | 9 / 8 / 13 | 6 / 5 / 8 | 5 / 6 / 9 | 2 / 3 / 6 |
+
+轨道判定和结构判定对不上：free 组里 41 个结构上不算 MR 的过了门槛（多是咔唑并入的 DABNA 型、B 上带苯基的单臂 B–S/B–N，
+R3 不满足），7 个结构 MR 没过（轨道铺到并上去的萘、菲上，d_HL 1.7–3.1 Å）。前 50 MR 比例的升降取决于信哪一种判定。
