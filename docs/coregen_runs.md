@@ -312,3 +312,11 @@ mr-gen xtb-screen todo_in.csv xtb_out.csv --hess --boh --nproc 4                
 python3 scripts/rules3/compare.py xtb_out.csv reuse_out.csv --meta freeB_all.csv --pool pool_in.csv \
     --baseline ../score2/results/compare_all.csv --outdir results
 ```
+
+### 轨道检查：前 50 里的 B–N 分子是不是 MR 型
+
+`scripts/rulesB/orbital_mr.py` 用同一构象种子重做 S0 优化拿轨道（几何和原结果完全一致），算两个数：
+交替度 A（骨架相邻原子上 HOMO−LUMO 权重差符号相反的程度，−1..1）和分离度 S（½Σ|wH−wL|，0..1）。
+判据 A ≥ 0.7 且 S ≥ 0.6：结构判定的 8 个 MR 过 7 个，35 个长程 D–A 过 0 个，前 50 里 33 个 B–N 分子过 0 个
+（A 中位 0.22，S 中位 0.50：HOMO、LUMO 铺在同一片 π 体系上）。所以前 50 的 MR 比例还是 12–14%；
+B–N 分子的 fwhm、dEST 和 MR 差不多，score2 分不开它们。七元环 G104538 fwhm 498 meV 仍排 31：四项等权平均没有单项下限。
