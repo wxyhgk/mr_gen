@@ -288,3 +288,27 @@ mr-gen xtb-screen xtb_in.csv xtb_out.csv --hess --boh --nproc 4                 
 python3 scripts/rules3/compare.py xtb_out.csv reuse_out.csv --meta free3_all.csv --pool pool_in.csv \
     --extra co_mr_in.csv --baseline ../score2/results/compare_all.csv --outdir results
 ```
+
+## 只保留 B 受体（七元环 + B–N 键，不加 C=O）
+
+用户决定先做完 B/N 部分，C=O 先放一放。全集取规则三轮全集里受体是 B 的 76,150 个（等同 `--acceptor B --hept 1 --bn`），
+同样随机 600（种子 1）+ DABNA-1/DOBNA/OBN，xtb 全算完，进排序池 391。结果在 `mr_gen_runs/rulesB/`。
+
+| score2 新分数 | 基线（free 组） | 只保留 B |
+|---|---|---|
+| 前 50 MR | 32% | 14% |
+| 池里 MR 进前 50 | 16/17 | 7/8 |
+| 前 50 长程 D–A | 16% | 8% |
+| 前 5% MR | 58% | 30% |
+| DABNA-1 / DOBNA / OBN | 9 / 8 / 13 | 5 / 6 / 9（共 391） |
+
+前 50 里含 B–N 键 33 个、七元环 3 个。按现在的 MR 判定，B–N 键和七元环分子都不算 MR（B–N 环过不了 R2），
+所以前 50 MR 比例被这 33 个 B–N 分子压低；它们多是 B 上带苯基的 1,2-氮硼杂芳烃，d_HL 中位 1.25 Å，长程 D–A 只有 4 个。
+
+```bash
+python3 -c "import pandas as pd; d=pd.read_csv('../rules3/free3_all.csv'); d[d.acc=='B'].to_csv('freeB_all.csv', index=False)"
+python3 scripts/rules3/make_pool.py freeB_all.csv old_out.csv --n 600 --seed 1   # old_out = rules3 + score2 的 xtb 结果
+mr-gen xtb-screen todo_in.csv xtb_out.csv --hess --boh --nproc 4                  # 588 个，4 核约 2 小时
+python3 scripts/rules3/compare.py xtb_out.csv reuse_out.csv --meta freeB_all.csv --pool pool_in.csv \
+    --baseline ../score2/results/compare_all.csv --outdir results
+```
