@@ -28,7 +28,9 @@ MR 判定（沿用消融实验，只用来事后统计，不进打分；受体 =
   R2_para 凡是含杂原子的六元环，都恰好是一个受体 + 一个对位给体
   R3      有原子在两个以上 1,4-受体/给体环里（B 型：B 至少两个对位给体；DiKTa 型：N 有两个对位羰基）
   OH_aff 对羰基受体算的是 OH⁻ 加到羰基碳上的亲和能（xtb_screen 第 5 条）。
-  MR_all = R1 且 R2 且 R3。这里直接从 SMILES 算（mr_labels），与 free_gen 生成时打的标签一致（有测试）。
+  MR_all = R1 且 R2 且 R3（结构判定）。
+  有 A_alt、S_sep 列时另给 MR_orb = A_alt ≥ 0.7 且 S_sep ≥ 0.6（轨道判定）。用户定了以轨道判定为准；
+  结构判定还留着，生成时 free_gen 打的标签和它一致，可以对照。这里直接从 SMILES 算（mr_labels），与 free_gen 生成时打的标签一致（有测试）。
 
 用法：mr-gen rank2 out.csv [out2.csv ...] --outdir dir [--name 名字] [--pool-file pools.csv --pool 组名]
   pools.csv 两列 id,pool：一个大的 xtb 结果里装着几组样本时，用它只挑其中一组排序。
@@ -161,7 +163,9 @@ def prepare(df):
     d["score_new"] = d[["p_" + c for c in NEW_TERMS]].mean(axis=1)
     d["pareto"] = pareto_layers(d[NEW_TERMS].to_numpy(float))
     if {"A_alt", "S_sep"} <= set(d.columns):
-        d["orb_gate"] = (d.A_alt >= A_MIN) & (d.S_sep >= S_MIN) & (d.fwhm <= FWHM_MAX)
+        # MR 按轨道判定（用户 2026-12-17 定）：HOMO/LUMO 原子间交替、两个轨道分得开
+        d["MR_orb"] = ((d.A_alt >= A_MIN) & (d.S_sep >= S_MIN)).astype(int)
+        d["orb_gate"] = (d.MR_orb == 1) & (d.fwhm <= FWHM_MAX)
     return d.reset_index(drop=True)
 
 
@@ -193,6 +197,8 @@ def stats(d, tops=(50, 100, "5%")):
             n = max(1, round(0.05 * len(o))) if t == "5%" else t
             h = o.head(n); t = "5pct" if t == "5%" else t
             r[f"MR_top{t}"] = round(h.MR_all.mean(), 3)
+            if "MR_orb" in h:
+                r[f"MRorb_top{t}"] = round(h.MR_orb.mean(), 3)
             r[f"R3_top{t}"] = round(h.R3.mean(), 3)
             r[f"CT_top{t}"] = round((h.d_HL > 2.5).mean(), 3)
             r[f"Bemb_top{t}"] = round(h.B_embedded.mean(), 3)

@@ -43,6 +43,8 @@ def main():
          f"  单看 A、S：过 {int(((d.A_alt >= rank2.A_MIN) & (d.S_sep >= rank2.S_MIN)).sum())}；单看 fwhm 上限：去掉 {int((d.fwhm > rank2.FWHM_MAX).sum())}",
          f"前 50 MR：score2 {s2.MR_top50*100:.0f}% → score3 {s3.MR_top50*100:.0f}%；前 50 长程 D–A：{s2.CT_top50*100:.0f}% → {s3.CT_top50*100:.0f}%；"
          f"前 5% MR：{s2.MR_top5pct*100:.0f}% → {s3.MR_top5pct*100:.0f}%"]
+    L.append(f"按轨道判定（MR_orb）：池里 {int(d.MR_orb.sum())} 个；前 50 MR score2 {s2.MRorb_top50*100:.0f}% → score3 {s3.MRorb_top50*100:.0f}%；"
+             f"前 5% {s2.MRorb_top5pct*100:.0f}% → {s3.MRorb_top5pct*100:.0f}%")
     for k in rank2.ALL_KNOWN:
         if pd.notna(s3.get(k)):
             L.append(f"  {k}: {int(s2[k])} → {int(s3[k])}")

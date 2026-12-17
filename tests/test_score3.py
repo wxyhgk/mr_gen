@@ -51,10 +51,12 @@ def _fake_pool():
 def test_score3_gate_order():
     d = rank2.prepare(_fake_pool())
     assert list(d.sort_values("id").orb_gate) == [True, True, False, False]   # c：A、S 太小；d：fwhm 超上限
+    assert list(d.sort_values("id").MR_orb) == [1, 1, 0, 1]                    # 轨道判定不管 fwhm
     o = rank2.ORDERS[rank2.GATED](d)
     assert set(o.id[:2]) == {"a", "b"}
     st = rank2.stats(d)
     assert int(st.n_gate.iloc[0]) == 2 and rank2.GATED in set(st.order)
+    assert st[st.order == rank2.GATED].MRorb_top50.iloc[0] == pytest.approx(0.75)
 
 
 def test_score3_absent_without_columns():
