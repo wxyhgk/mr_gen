@@ -46,7 +46,7 @@ from rdkit.Chem import Descriptors
 from rdkit.Chem.rdMolDescriptors import CalcMolFormula
 
 from ..bridge import bay_bridge as bb
-from ..common import parse_range, strip_h, sanitized, maxmin_indices, write_xyz, seg_cross, draw_grid
+from ..common import parse_range, strip_h, sanitized, maxmin_indices, write_xyz, seg_cross, draw_grid, read_core_table
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -626,6 +626,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--smiles", action="append")
     ap.add_argument("--name", action="append")
+    ap.add_argument("--seed-csv", help="从排序结果表（id, smiles 列）读种子，例如 orbital_mr_run2k.csv")
+    ap.add_argument("--seed-gate", action="store_true", help="--seed-csv 里只要 orb_gate=True 的")
+    ap.add_argument("--seed-new", action="store_true", help="--seed-csv 里只要 new_core=True 的")
+    ap.add_argument("--seed-ids", help="--seed-csv 里只要这些 id，逗号隔开")
     ap.add_argument("--steps", default=DEFAULT_STEPS)
     ap.add_argument("--max-mw", type=float, default=1200)
     ap.add_argument("--max-heavy", type=int, default=90)
@@ -645,10 +649,13 @@ def main(argv=None):
         return
 
     seeds = []
+    if args.seed_csv:
+        seeds = [(cid, smi) for cid, smi, _ in read_core_table(args.seed_csv, args.seed_gate, args.seed_ids,
+                                                                 args.seed_new)]
     if args.smiles:
         for i, s in enumerate(args.smiles):
             seeds.append(((args.name or [])[i] if args.name and i < len(args.name) else f"seed{i+1}", s))
-    else:
+    elif not seeds:
         seeds = list(SEEDS.items())
     recs = []
     for name, s in seeds:

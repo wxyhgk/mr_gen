@@ -16,6 +16,8 @@ assemble.py — 从片段库随机拼分子
   mr-gen assemble --n 3000 --out rand1
   mr-gen assemble --n 500 --cores CzBN,azaCzBN --weights bond=1,fuse=3,bridge=3,spiro=3
   mr-gen assemble --n 2000 --weights swap=3,link=1 --deut 0.5   # 多造新核、二聚体、氘代
+  mr-gen assemble --core-csv orbital_mr_run2k.csv --core-gate --core-new --core-only --n 9000
+                                         # 用 score3 排序表里过门槛的新母核当核（不用库里原来的核）
   mr-gen assemble --list                 # 看片段库
   mr-gen assemble --draw-library lib.png # 画出片段库
 片段库默认用包里自带的 library.tsv（--lib 可换成自己的）。
@@ -30,7 +32,7 @@ from rdkit.Chem.rdMolDescriptors import CalcMolFormula
 
 from . import splice as sp
 from . import stability as st
-from ..common import parse_range, draw_grid, write_xyz
+from ..common import parse_range, draw_grid, write_xyz, read_core_table
 
 mp, bb = sp.mp, sp.bb
 SPIRO_BRIDGES = {"spiroF", "spiroXan", "spiroAcr", "spiroAd"}
@@ -174,6 +176,10 @@ def main(argv=None):
     ap.add_argument("--n", type=int, default=3000, help="要多少个不同的分子")
     ap.add_argument("--steps", default="2-5", help="每个分子拼几步，例如 3 或 2-5")
     ap.add_argument("--cores", help="只用这些核，逗号隔开")
+    ap.add_argument("--core-csv", help="从排序结果表（id, smiles 列）再读一批核，例如 orbital_mr_run2k.csv")
+    ap.add_argument("--core-gate", action="store_true", help="--core-csv 里只要 orb_gate=True 的")
+    ap.add_argument("--core-new", action="store_true", help="--core-csv 里只要 new_core=True 的")
+    ap.add_argument("--core-only", action="store_true", help="只用 --core-csv 的核，不用库里原来的核")
     ap.add_argument("--weights", default=DEF_WEIGHTS, help="各算法被挑中的权重，0 = 不用")
     ap.add_argument("--max-per", default=DEF_MAXPER, help="每个分子里各算法最多用几次")
     ap.add_argument("--no-stability", dest="stability", action="store_false",
@@ -193,6 +199,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     lib = sp.load_library(a.lib)
+    if a.core_csv:
+        extra = [sp.Frag(cid, "core", "-", smi, f"来自 {os.path.basename(a.core_csv)}")
+                 for cid, smi, _ in read_core_table(a.core_csv, a.core_gate, new_only=a.core_new)]
+        lib["core"] = extra if a.core_only else lib["core"] + extra
+        print(f"从 {a.core_csv} 读进 {len(extra)} 个核，现在共 {len(lib['core'])} 个")
     ban_el = {e.strip() for e in a.ban_elements.split(",") if e.strip()}
     if ban_el:
         def _has_ban(smi):

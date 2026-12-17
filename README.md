@@ -118,12 +118,18 @@ mr-gen pipeline --list          # 桥、取代基、并环的库
 
 输出：`products.csv`、`counts.json`（每一步的数目）、`showcase.png/csv`。
 
+种子也可以直接从排序结果表读（要有 `id`、`smiles` 列，比如 score3 的 `orbital_mr_*.csv`）：
+`--seed-csv 表 --seed-gate`（只要 orb_gate=True）`--seed-new`（只要 new_core=True）`--seed-ids G19675,...`。
+每个母核单独跑一遍再合并（各母核出的个数一样多）：`scripts/assemble_new/pipeline_per_core.py`。
+
 ### 3. 片段拼接（assemble）
 
 ```bash
 mr-gen assemble --n 3000 --out rand1
 mr-gen assemble --n 2000 --weights swap=3,link=1 --deut 0.5 --ban-elements S,Se
 mr-gen assemble --list                    # 看片段库
+mr-gen assemble --core-csv orbital_mr_run2k.csv --core-gate --core-new --core-only --n 5000
+                                          # 用排序表里过门槛的新母核当核
 ```
 
 片段库是 `mr_gen/fraglib/library.tsv`，照格式加一行就能加片段（`--lib` 可以换成自己的文件）。

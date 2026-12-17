@@ -11,6 +11,7 @@ common.py — 几个子模块都要用的小工具，原来在各个脚本里各
   maxmin_indices   Morgan 指纹 + MaxMin，挑最分散的 n 个
   draw_grid        网格图
   HARTREE, xtb_env, total_energy   跑 xtb 用
+  read_core_table  从排序结果表（id, smiles, 可选 orb_gate）读母核，给组装和串联当核/种子
 """
 import math
 import os
@@ -159,4 +160,30 @@ def acceptor_atoms(mol):
             o = b.GetOtherAtom(a)
             if o.GetSymbol() == "O" and b.GetBondType() == Chem.BondType.DOUBLE and not o.IsInRing():
                 out.append(a.GetIdx()); break
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 从排序结果读母核（给 assemble 当核、给 pipeline 当种子）
+# ---------------------------------------------------------------------------
+def read_core_table(path, gate_only=False, ids=None, new_only=False):
+    """读 CSV/TSV（要有 id、smiles 两列），返回 [(id, smiles, row)]，保持文件里的顺序。
+    gate_only  只要 orb_gate 为 True 的（score3 门槛）
+    new_only   只要 new_core 为 True 的（以前没见过的母核）
+    ids        逗号隔开的 id，只要这些"""
+    import csv
+    want = {x.strip() for x in ids.split(",")} if ids else None
+    with open(path, newline="", encoding="utf-8") as f:
+        dialect = "excel-tab" if path.endswith((".tsv", ".txt")) else "excel"
+        out = []
+        for r in csv.DictReader(f, dialect=dialect):
+            if gate_only and str(r.get("orb_gate", "")).strip() != "True":
+                continue
+            if new_only and str(r.get("new_core", "")).strip() != "True":
+                continue
+            if want is not None and r["id"] not in want:
+                continue
+            if Chem.MolFromSmiles(r["smiles"]) is None:
+                raise ValueError(f"{r['id']}: bad SMILES")
+            out.append((r["id"], r["smiles"], r))
     return out
