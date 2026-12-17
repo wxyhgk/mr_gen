@@ -34,6 +34,8 @@
   --bn                允许 B 和 N 直接成键（1,2-氮杂硼杂苯单元）；那个给体位只能放 N。其它杂原子之间仍不相连。
   MR 标签（labels_multi）对 C=O 同样适用：受体 = B 或羰基碳；R3 改成"有原子在两个以上 1,4-受体/给体环里"
   （B 型就是 B 有两个对位给体，结果和以前一样；DiKTa 型是 N 有两个对位羰基）。
+  --phos              P 当可选给体（2026-12-17）：三价，和 N 一样放（三连顶点 N/P；二连顶点 N/O/S/P，二连上的 P 挂苯基）。
+                      五元环里的 P = 磷杂环戊二烯，照样算一个给体。杂原子之间仍不相连；--bn 时挨着 B 的位只放 N（不生成 B–P 键）。
   --nproc 4           --all 按形状并行，结果和单进程一样。
 用法：mr-gen free-gen --all --out free_all.csv          # 穷举全集（本轮实际用的）
       mr-gen free-gen --n 1200 --seed 1 --out free.csv     # 分层抽样（备用）
@@ -201,7 +203,7 @@ def bn_sites(G, V, A, xs):
 
 
 def build(G, V, sym, M):
-    """sym：顶点 → "B"/"N"/"O"/"S"/"CO"（羰基碳，挂环外 =O）。二连顶点上的 N、B 挂苯基。"""
+    """sym：顶点 → "B"/"N"/"O"/"S"/"P"/"CO"（羰基碳，挂环外 =O）。二连顶点上的 N、B、P 挂苯基。"""
     m = Chem.RWMol(); idx = {}
     for v in V:
         idx[v] = m.AddAtom(Chem.Atom("C" if sym.get(v) == "CO" else sym.get(v, "C")))
@@ -209,7 +211,7 @@ def build(G, V, sym, M):
     for u, v in G.edges():
         m.AddBond(idx[u], idx[v], Chem.BondType.DOUBLE if frozenset((u, v)) in dbl else Chem.BondType.SINGLE)
     for v, s in sym.items():
-        if s in ("N", "B") and G.degree(v) == 2:
+        if s in ("N", "B", "P") and G.degree(v) == 2:
             add_phenyl(m, idx[v])
         elif s == "CO":
             o = m.AddAtom(Chem.Atom("O")); m.AddBond(idx[v], o, Chem.BondType.DOUBLE)
@@ -280,7 +282,11 @@ def _graph_places(S, a, n, si, combo, ex, k, acc, nacc):
 
 def _elem_opts(a, G, V, A, xs):
     bs = bn_sites(G, V, A, xs) if a.bn else set()
-    return [["N"] if (G.degree(V[x]) == 3 or x in bs) else ["N", "O", "S"] for x in xs]
+    ph = getattr(a, "phos", False)
+    three = ["N", "P"] if ph else ["N"]
+    two = ["N", "O", "S", "P"] if ph else ["N", "O", "S"]
+    # 挨着 B 的位（--bn）只放 N：不生成 B–P 键
+    return [["N"] if x in bs else (three if G.degree(V[x]) == 3 else two) for x in xs]
 
 
 def _make_row(a, ext, G, hx, V, acc, A, xs, M, els, n, p, h, k):
@@ -289,12 +295,14 @@ def _make_row(a, ext, G, hx, V, acc, A, xs, M, els, n, p, h, k):
     if mol.GetNumHeavyAtoms() > a.max_heavy: return None, None
     r1, npara, r2, r3 = labels_multi(G, hx, [V[b] for b in A], [V[x] for x in xs])
     if a.r1_only and not r1: return None, None
-    kind = (f"B{len(A)}" if acc == "B" else f"CO{len(A)}") + "".join(f"{e}{els.count(e)}" for e in "NOS" if els.count(e))
+    kind = (f"B{len(A)}" if acc == "B" else f"CO{len(A)}") + "".join(f"{e}{els.count(e)}" for e in "NOSP" if els.count(e))
     row = dict(smiles=Chem.MolToSmiles(mol), kind=kind, rings=n, pent=p, nX=k,
                R1_alt=r1, n_para=npara, R2_para=r2, R3=r3, MR_all=int(r1 and r2 and r3), heavy=mol.GetNumHeavyAtoms())
     if ext:
         nbn = sum(1 for b in A for x, e in zip(xs, els) if acc == "B" and e == "N" and G.has_edge(V[b], V[x]))
         row.update(acc=acc, nA=len(A), hept=h, BN=nbn)
+        if getattr(a, "phos", False):
+            row["nP"] = els.count("P")
     return row["smiles"], row
 
 
@@ -337,13 +345,14 @@ def main(argv=None):
     ap.add_argument("--max-co", type=int, default=2)
     ap.add_argument("--hept", type=int, default=0, help="最多几个七元环（扩环：在只属于一个环的边上插一个顶点）")
     ap.add_argument("--bn", action="store_true", help="允许 B 和 N 直接成键（1,2-氮杂硼杂苯单元）")
+    ap.add_argument("--phos", action="store_true", help="P 当可选给体：三价，放法和 N 一样（三连顶点 N/P，二连顶点 N/O/S/P，二连上的 P 挂苯基）")
     ap.add_argument("--id-prefix", default="F")
     ap.add_argument("--nproc", type=int, default=1, help="--all 时并行的进程数（结果和单进程一样）")
     a = ap.parse_args(argv)
     rng = random.Random(a.seed)
     S = load_shapes(a.nmax)
     cache = {}
-    ext = a.acceptor != "B" or a.hept > 0 or a.bn        # 用了新规则才多写几列，老命令输出逐字节不变
+    ext = a.acceptor != "B" or a.hept > 0 or a.bn or a.phos       # 用了新规则才多写几列，老命令输出逐字节不变
     cfgs = acc_configs(a.acceptor, a.max_co)
 
     def get(n, si, combo, ex, k, acc, nacc):
