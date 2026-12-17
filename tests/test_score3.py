@@ -57,6 +57,7 @@ def test_score3_gate_order():
     st = rank2.stats(d)
     assert int(st.n_gate.iloc[0]) == 2 and rank2.GATED in set(st.order)
     assert st[st.order == rank2.GATED].MRorb_top50.iloc[0] == pytest.approx(0.75)
+    assert st[st.order == rank2.GATED].MRboth_top50.iloc[0] == pytest.approx(0.5)   # 三苯基硼轨道过、结构不过
 
 
 def test_score3_absent_without_columns():

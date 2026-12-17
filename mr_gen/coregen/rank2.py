@@ -29,7 +29,7 @@ MR 判定（沿用消融实验，只用来事后统计，不进打分；受体 =
   R3      有原子在两个以上 1,4-受体/给体环里（B 型：B 至少两个对位给体；DiKTa 型：N 有两个对位羰基）
   OH_aff 对羰基受体算的是 OH⁻ 加到羰基碳上的亲和能（xtb_screen 第 5 条）。
   MR_all = R1 且 R2 且 R3（结构判定）。
-  有 A_alt、S_sep 列时另给 MR_orb = A_alt ≥ 0.7 且 S_sep ≥ 0.6（轨道判定）。用户定了以轨道判定为准；
+  有 A_alt、S_sep 列时另给 MR_orb = A_alt ≥ 0.7 且 S_sep ≥ 0.6（轨道判定）。用户定了两种都报：stats 给 MR_top（结构）、MRorb_top（轨道）、MRboth_top（两种都过）；
   结构判定还留着，生成时 free_gen 打的标签和它一致，可以对照。这里直接从 SMILES 算（mr_labels），与 free_gen 生成时打的标签一致（有测试）。
 
 用法：mr-gen rank2 out.csv [out2.csv ...] --outdir dir [--name 名字] [--pool-file pools.csv --pool 组名]
@@ -199,6 +199,7 @@ def stats(d, tops=(50, 100, "5%")):
             r[f"MR_top{t}"] = round(h.MR_all.mean(), 3)
             if "MR_orb" in h:
                 r[f"MRorb_top{t}"] = round(h.MR_orb.mean(), 3)
+                r[f"MRboth_top{t}"] = round(((h.MR_orb == 1) & (h.MR_all == 1)).mean(), 3)   # 两种判定都过
             r[f"R3_top{t}"] = round(h.R3.mean(), 3)
             r[f"CT_top{t}"] = round((h.d_HL > 2.5).mean(), 3)
             r[f"Bemb_top{t}"] = round(h.B_embedded.mean(), 3)
@@ -225,13 +226,15 @@ def main(argv=None):
     st = stats(d)
     os.makedirs(a.outdir, exist_ok=True)
     cols = ["id", "known", "score_new", "pareto", "score_old", "fwhm", "lam", "lam_low", "dEST", "d_HL", "OH_aff", "B_sasa",
-            "olap_HL", "f1", "S1", "MR_all", "R1_alt", "R2_para", "R3", "B_embedded", "smiles"]
+            "olap_HL", "f1", "S1", "MR_all", "MR_orb", "R1_alt", "R2_para", "R3", "B_embedded", "smiles"]
     d.sort_values("score_new")[[c for c in cols if c in d]].to_csv(os.path.join(a.outdir, "ranked2.csv"), index=False)
     st.to_csv(os.path.join(a.outdir, "compare.csv"), index=False)
     base = d[LAB + ["B_embedded"]].mean()
     lines = [f"[{a.name}] 输入 {len(df)}，进排序池 {len(d)}（f1≥0.1 且 xtb/Hessian 都算完）",
              "随机基线：" + "  ".join(f"{k} {base[k]*100:.1f}%" for k in LAB + ["B_embedded"])
-             + f"  d_HL>2.5Å {(d.d_HL > 2.5).mean()*100:.1f}%",
+             + f"  d_HL>2.5Å {(d.d_HL > 2.5).mean()*100:.1f}%"
+             + (f"  MR_orb {d.MR_orb.mean()*100:.1f}%  两种都过 {((d.MR_orb == 1) & (d.MR_all == 1)).mean()*100:.1f}%"
+                if "MR_orb" in d else ""),
              "", st.to_string(index=False)]
     open(os.path.join(a.outdir, "summary.txt"), "w").write("\n".join(lines) + "\n")
     print("\n".join(lines))
